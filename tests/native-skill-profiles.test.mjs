@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
+import { chmod, lstat, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { setupPaths } from '../src/cli/setup/context.ts';
+import { checkSkillProfileDirectories } from '../src/cli/skill-profiles/directories.ts';
+import { FileSkillProfiles } from '../src/cli/skill-profiles/store.ts';
 import { skillCatalog } from '../src/cli/skill-profiles/catalog.ts';
 import { skillLaunchOptions } from '../src/cli/skill-profiles/launch-options.ts';
 import { profileSkillRules, reconcileSkills } from '../src/cli/skill-profiles/model.ts';
@@ -62,3 +67,59 @@ test('native catalog preserves names, descriptions, dependency metadata and disc
   assert.deepEqual(catalog, { skills: [{ path: file, name: 'calendar', enabled: true, description: 'Schedule', displayName: 'Calendar',
     dependencies: [{ type: 'mcp', value: 'reminders', description: 'Reminders' }] }], warnings: ['Limited discovery'] });
 });
+
+test('cli --cwd selects the profile workspace and forwards the native Codex option', () => {
+  const cwd = path.resolve('workspace');
+  for (const [input, expected] of [[['--cwd', 'sub'], ['--cd', 'sub']], [['--cwd=sub'], ['--cd=sub']]]) {
+    const result = skillLaunchOptions(input, cwd);
+    assert.equal(result.cwd, path.join(cwd, 'sub'));
+    assert.deepEqual(result.argv, expected);
+  }
+  for (const input of [['exec', '--cwd=sub'], ['--model', '--cwd=sub'], ['prompt', '--', '--cwd=sub']])
+    assert.deepEqual(skillLaunchOptions(input, cwd).argv, input);
+});
+
+test('profile launch repairs only owned default directories and doctor can inspect them read-only',
+  { skip: process.platform === 'win32' }, async t => {
+    const home = await realpath(await mkdtemp(path.join(tmpdir(), 'gestalt-profile-mode-')));
+    t.after(() => rm(home, { recursive: true, force: true }));
+    const environment = { HOME: home };
+    const paths = await setupPaths(environment);
+    const store = new FileSkillProfiles({ paths, invocation: { environment } });
+    const root = paths.gestaltHome, profiles = path.join(root, 'skill-profiles');
+    const mode = async directory => (await lstat(directory)).mode & 0o7777;
+    assert.deepEqual(await store.list(), { profiles: [], warnings: [] });
+    await assert.rejects(lstat(root), { code: 'ENOENT' });
+    await mkdir(profiles, { recursive: true });
+    await chmod(root, 0o775);
+    await chmod(profiles, 0o707);
+    await assert.rejects(checkSkillProfileDirectories(root), /mode 775.*chmod go-w/);
+    assert.equal(await mode(root), 0o775);
+    const uid = process.getuid();
+    const otherAccount = t.mock.method(process, 'getuid', () => uid + 1);
+    try { await assert.rejects(store.list(), /owned by UID.*expected UID/); }
+    finally { otherAccount.mock.restore(); }
+    assert.equal(await mode(root), 0o775);
+    await Promise.all([store.list(), store.list()]);
+    assert.equal(await mode(root), 0o755);
+    assert.equal(await mode(profiles), 0o705);
+    await checkSkillProfileDirectories(root);
+
+    const custom = path.join(home, 'shared');
+    await mkdir(custom);
+    await chmod(custom, 0o775);
+    const customEnvironment = { ...environment, GESTALT_HOME: custom };
+    const customStore = new FileSkillProfiles({ paths: await setupPaths(customEnvironment), invocation: { environment: customEnvironment } });
+    await assert.rejects(customStore.list(), /mode 775/);
+    await rm(profiles, { recursive: true });
+    await symlink(custom, profiles);
+    await assert.rejects(store.list(), /symbolic link/);
+    await rm(root, { recursive: true });
+    await symlink(custom, root);
+    const redirected = new FileSkillProfiles({ paths: await setupPaths(environment), invocation: { environment } });
+    await assert.rejects(redirected.list(), /mode 775/);
+    assert.equal(await mode(custom), 0o775);
+    await rm(root);
+    await writeFile(root, 'ordinary file');
+    await assert.rejects(store.list(), /require a directory/);
+  });

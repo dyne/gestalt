@@ -7,6 +7,8 @@ import type { Bytes, CommandInvocation, CommandStreams, OwnedProcessPort } from 
 import { createSetupHandlers } from './setup/commands.ts';
 import { createRuntimeHandlers } from './runtime/index.ts';
 import { selectInteractiveRuntime } from './platform/interactive.ts';
+import { setupPaths } from './setup/context.ts';
+import { checkSkillProfileDirectories } from './skill-profiles/directories.ts';
 export { scratchHookHandler as associateSessionScratch } from './runtime/scratch.ts';
 export const SESSION_SCRATCH_API_VERSION = 1;
 
@@ -52,6 +54,10 @@ export async function main(): Promise<number> {
   let argv = process.argv.slice(2);
   const environment = { ...process.env };
   delete environment.GESTALT_LAUNCH_SKILL_RULES;
+  if (subcommand === 'doctor') {
+    const paths = await setupPaths(environment);
+    await checkSkillProfileDirectories(paths.gestaltHome);
+  }
   if (subcommand === 'skill-profiles' || subcommand === 'cli') {
     const { manageSkillProfiles, prepareProfileLaunch } = await import('./skill-profiles/commands.ts');
     const request = { argv: argv.slice(1), cwd: process.cwd(), environment };

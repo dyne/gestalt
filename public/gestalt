@@ -3586,7 +3586,7 @@ NODE
 install_mobile() {
   check_node_version
   require_command npm
-  mkdir -p -- "$mobile_root"
+  (umask 077; mkdir -p -- "$mobile_root")
   log "installing gestalt-mobile@${mobile_version} under $mobile_root"
   npm install \
     --prefix "$mobile_root" \
@@ -5313,7 +5313,7 @@ prepare_codex_approval_launcher() {
   done
   native_codex=$(PATH="$native_path" command -v codex) || die 'native Codex executable is missing'
   [[ $native_codex == /* && -x $native_codex ]] || die 'native Codex executable must have an absolute path'
-  mkdir -p -- "$gestalt_home/run"
+  (umask 077; mkdir -p -- "$gestalt_home/run")
   launcher_root=$(mktemp -d "$gestalt_home/run/codex-approval.XXXXXXXX")
   codex_approval_launcher=$launcher_root/bin
   mkdir -m 700 -- "$codex_approval_launcher"

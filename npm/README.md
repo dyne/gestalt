@@ -81,6 +81,12 @@ Use `gestalt cli --skill-profile NAME` to select a saved profile directly or
 `gestalt cli --no-skill-profile` to use the native Codex selection. Piped and
 administrative commands run without the picker.
 
+Use `gestalt cli --cwd DIR` to open the picker and start Codex in that workspace.
+On Unix, loading profiles removes group and other write permission from the
+user's own `~/.gestalt` and `~/.gestalt/skill-profiles` directories when needed.
+`gestalt doctor` reports the offending path and mode without changing either
+directory. A custom `GESTALT_HOME` requires manual permission changes.
+
 Update the npm-installed command with:
 
 ```sh

@@ -12,7 +12,7 @@ export function skillLaunchOptions(input: readonly string[], cwd: string) {
   const argv: string[] = [], discovery: string[] = [];
   let profile: string | undefined, skip = false, native = false, explicitSkills = false, position: string | undefined;
   for (let index = 0; index < args.length; index++) {
-    const argument = args[index]!;
+    let argument = args[index]!;
     if (argument === '--') {
       argv.push(...args.slice(index));
       break;
@@ -23,6 +23,10 @@ export function skillLaunchOptions(input: readonly string[], cwd: string) {
       profile = argument === '--skill-profile' ? args[++index] : argument.slice('--skill-profile='.length);
       if (!profile || profile.startsWith('-')) throw new Error('--skill-profile requires a saved profile name.');
       continue;
+    }
+    if (!position || !nativeCommands.has(position)) {
+      if (argument === '--cwd') argument = '--cd';
+      else if (argument.startsWith('--cwd=')) argument = '--cd=' + argument.slice('--cwd='.length);
     }
     const pair = ['-C', '--cd', '-p', '--profile', '-c', '--config', '--enable', '--disable'].includes(argument);
     const next = pair || valueFlags.has(argument) || argument === '--remote' ? args[++index] : undefined;

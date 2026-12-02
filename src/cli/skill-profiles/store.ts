@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { absent, optionalStat, type SetupContext } from '../setup/context.ts';
+import { checkSkillProfileDirectories } from './directories.ts';
 import { profileName, type SkillProfile } from './model.ts';
 import type { ProfileList } from './tui.ts';
 import { parseProfileYaml, serializeProfileYaml } from './yaml.ts';
@@ -13,13 +14,13 @@ export class FileSkillProfiles {
     this.root = path.join(context.paths.gestaltHome, 'skill-profiles');
   }
 
-  private async checkRoot(): Promise<void> {
-    for (const directory of [this.context.paths.gestaltHome, this.root]) {
-      const info = await optionalStat(directory);
-      if (info && (!info.isDirectory() || info.isSymbolicLink() ||
-          (process.getuid && (info.uid !== process.getuid() || (info.mode & 0o022) !== 0))))
-        throw new Error(`Skill profiles need an owned directory: ${directory}`);
-    }
+  private checkRoot(): Promise<void> {
+    const { gestaltHome, userHome } = this.context.paths;
+    const defaultHome = path.join(userHome, '.gestalt');
+    // Redirected or custom homes can be shared intentionally.
+    const configuredHome = this.context.invocation.environment.GESTALT_HOME || defaultHome;
+    const repair = gestaltHome === defaultHome && configuredHome === defaultHome;
+    return checkSkillProfileDirectories(gestaltHome, repair);
   }
 
   /** Ignore missing documents, preserving parse failures as named diagnostics. */

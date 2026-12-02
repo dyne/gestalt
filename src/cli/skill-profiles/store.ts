@@ -10,7 +10,10 @@ import { parseProfileYaml, serializeProfileYaml } from './yaml.ts';
 /** Store Mobile-compatible profiles in the selected Gestalt home and read the workspace default. */
 export class FileSkillProfiles {
   private readonly root: string;
-  constructor(private readonly context: SetupContext) {
+  private readonly context: SetupContext;
+
+  constructor(context: SetupContext) {
+    this.context = context;
     this.root = path.join(context.paths.gestaltHome, 'skill-profiles');
   }
 

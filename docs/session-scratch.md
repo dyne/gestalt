@@ -81,8 +81,11 @@ Their existence does not authorize Clean TMP to delete their parent directories.
   cache and tmp. The validated release is promoted in place; installer temporary
   paths are deliberately confined to the candidate release. Interpreter/model
   installations retain their existing lifecycle.
-- Playwright `release-<version>-*` package/lock/integrity staging, promoted in
-  its package root; prior active releases remain installed.
+- Playwright reuses a matching validated release. A version change stages
+  `release-<version>-*` beside the active release. After stopping managed
+  browsers, `gestalt playwright update [VERSION] --prune-offline` removes
+  recognized inactive releases. Pin the installed version to prune without
+  contacting npm.
 - Optional skills `.gestalt-skills-stage-*` and Agents `.gestalt-setup.*`
   checkout/install candidates, promoted beside persistent managed content.
 - Skill archive `.gestalt-skills.*`, profile `.gestalt-profile.*`, manager

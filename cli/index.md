@@ -28,6 +28,7 @@ running Gestalt on Windows.
 | `gestalt serena index --cwd ROOT` | Explicitly warm native project caches |
 | `gestalt serena mcp --cwd ROOT` | Start Serena's workspace MCP connection over stdin/stdout |
 | `gestalt serena help` | Show Serena installation and startup commands |
+| `gestalt playwright update [VERSION] [--prune-offline]` | Reuse a matching release or update Playwright. After stopping all managed browser clients, add `--prune-offline` to keep just the active release |
 | `gestalt mobile [args…]` | Launch Gestalt Mobile and forward its options on Linux or macOS |
 | `gestalt path [NAME\|--json]` | Resolve managed executable, plugin, and runtime paths |
 | `gestalt doctor` | Check paths, prerequisites and locally detected components |

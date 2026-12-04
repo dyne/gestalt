@@ -844,7 +844,8 @@ Commands:
   scratch recover --cwd ROOT --owner ID --expect TOKEN --confirm-quiescent
                             Offline recovery after all owner processes have stopped.
   playwright install [VERSION] Install MCP; add missing system Chrome on Debian amd64.
-  playwright update [VERSION]  Stage, verify and activate an explicit package update.
+  playwright update [VERSION] [--prune-offline]
+                               Reuse a matching release; prune older ones after browser shutdown.
   playwright version [--json]  Read versioned installation metadata.
   playwright doctor [--json] [--launch] [--executable-path PATH] Check package and Chrome; optionally test a local page.
   playwright mcp --cwd ROOT    Managed headless stdio (workspace profile).
@@ -1680,13 +1681,62 @@ async function catalog(executable) {
     send({jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:'2024-11-05',capabilities:{},clientInfo:{name:'gestalt-install-probe',version:'1'}}});
   });
 }
-async function install(version) {
+// Called under .install-lock. Only --prune-offline authorizes removal.
+function checkInactiveReleases(prune) {
+  const active = installed();
+  let retained = 0;
+  for (const entry of fs.readdirSync(root,{withFileTypes:true})) {
+    const match = /^release-(\d+\.\d+\.\d+)-[A-Za-z0-9]{6}$/.exec(entry.name);
+    const candidate = path.join(root,entry.name);
+    if (!match || !entry.isDirectory() || candidate === active.release) continue;
+    // Historical releases have no per-release descriptor. Recognize their
+    // private manifest, installed package and pinned npm lock before removal.
+    try {
+      const info = fs.lstatSync(candidate);
+      if ((process.getuid && info.uid !== process.getuid()) || (info.mode & 0o077)) continue;
+      const manifest = json(path.join(candidate,'package.json'));
+      const pkg = json(path.join(candidate,'node_modules/@playwright/mcp/package.json'));
+      const pin = json(path.join(candidate,'package-lock.json'),4*1024*1024).packages?.['node_modules/@playwright/mcp'];
+      if (manifest.private !== true || manifest.dependencies?.['@playwright/mcp'] !== match[1] ||
+          pkg.version !== match[1] || pin?.version !== match[1] || !integrity.test(pin.integrity)) continue;
+    } catch { continue; }
+    if (!prune) { retained++; continue; }
+    try { fs.rmSync(candidate,{recursive:true}); }
+    catch { fail('Playwright release is active, but inactive release cleanup failed: '+entry.name); }
+    console.error('gestalt: removed inactive Playwright release '+entry.name);
+  }
+  if (retained) {
+    const noun = retained === 1 ? 'release' : 'releases';
+    console.error(`gestalt: keeping ${retained} inactive Playwright ${noun} for existing clients. After stopping managed browsers, run gestalt playwright update ${active.version} --prune-offline`);
+  }
+}
+async function reusePlaywright(version, expectedIntegrity) {
+  try {
+    const active = installed();
+    if (active.version !== version || (expectedIntegrity && active.integrity !== expectedIntegrity)) return false;
+    // The pinned entry point can still be intact after a dependency was removed.
+    await validatePlaywrightCli(active.executable);
+  } catch { return false; }
+  console.error('gestalt: reusing validated Playwright '+version);
+  return true;
+}
+async function validatePlaywrightCli(executable) {
+  const help = await run(process.execPath,[executable,'--help']);
+  for (const option of ['--headless','--user-data-dir','--executable-path','--no-webmcp'])
+    if (!help.includes(option)) fail('incompatible upstream CLI');
+}
+async function install(version, prune) {
   if (version && !stable.test(version)) fail('Playwright version must be stable major.minor.patch');
   if (Number(process.versions.node.split('.')[0]) < 20) fail('Playwright requires Node >=20');
   if (!['linux','darwin'].includes(process.platform)) fail('Playwright supports Linux and macOS');
   directory(root);
   lock = path.join(root,'.install-lock');
   try {fs.mkdirSync(lock,{mode:0o700});} catch {lock=null;fail('Playwright install already running; verify installer exited before removing stale .install-lock');}
+  const requestedVersion = version;
+  if (requestedVersion && await reusePlaywright(requestedVersion)) {
+    checkInactiveReleases(prune);
+    return;
+  }
   stage = fs.mkdtempSync(path.join(root,'release-'+(version || 'stable')+'-'));
   fs.writeFileSync(path.join(stage,'npmrc'),'',{mode:0o600});
   const npmEnv = {...runtimeEnv(),npm_config_cache:path.join(stage,'cache'),npm_config_userconfig:path.join(stage,'npmrc'),npm_config_globalconfig:'/dev/null',npm_config_registry:'https://registry.npmjs.org/',npm_config_engine_strict:'true',npm_config_ignore_scripts:'true',npm_config_update_notifier:'false'};
@@ -1694,6 +1744,10 @@ async function install(version) {
   const release = JSON.parse(await npm(['view','@playwright/mcp@'+(version || 'latest'),'--json']));
   if (!stable.test(release.version) || (version && release.version !== version) || !integrity.test(release.dist?.integrity)) fail('invalid stable release metadata');
   version=release.version;
+  if (!requestedVersion && await reusePlaywright(version,release.dist.integrity)) {
+    checkInactiveReleases(prune);
+    return;
+  }
   // Use a version-bearing final location before generating lock metadata.
   const finalStage=path.join(root,'release-'+version+'-'+path.basename(stage).split('-').at(-1));
   if (finalStage !== stage) {fs.renameSync(stage,finalStage);stage=finalStage;npmEnv.npm_config_cache=path.join(stage,'cache');npmEnv.npm_config_userconfig=path.join(stage,'npmrc');}
@@ -1707,8 +1761,7 @@ async function install(version) {
   const executable=path.join(stage,'node_modules/@playwright/mcp/cli.js');
   const pkg=json(path.join(stage,'node_modules/@playwright/mcp/package.json'));
   if(pkg.version!==version) fail('package version mismatch');
-  const help=await run(process.execPath,[executable,'--help']);
-  for(const option of ['--headless','--user-data-dir','--executable-path','--no-webmcp']) if(!help.includes(option)) fail('incompatible upstream CLI');
+  await validatePlaywrightCli(executable);
   const toolSchemas=await catalog(executable),tools=toolSchemas.map(t=>t.name);
   const descriptor={schemaVersion:1,contractVersion:1,version,integrity:release.dist.integrity,node:'>=20',release:stage,
     lockSha256:hash(fs.readFileSync(packageLock)),executableSha256:hash(fs.readFileSync(executable)),tools,toolSchemas};
@@ -1717,14 +1770,17 @@ async function install(version) {
   fs.writeFileSync(staged,JSON.stringify(descriptor)+'\n',{mode:0o600});
   fs.renameSync(staged,path.join(root,'active.json'));
   stage=null; console.error('gestalt: installed Playwright '+version+' (Chrome externally maintained)');
+  checkInactiveReleases(prune);
 }
 (async()=>{
   safe(root);
-  if (['help','-h','--help'].includes(action)) { console.log('Usage: gestalt playwright install [VERSION] | update [VERSION] | version [--json] | doctor [--json] [--launch] [--cwd ROOT] [--executable-path PATH] | mcp --cwd ROOT [--executable-path PATH]\nInstall adds missing system Chrome on Debian amd64. Chrome is externally maintained; update, startup and doctor never download it. --launch tests a disposable local page.'); return; }
+  if (['help','-h','--help'].includes(action)) { console.log('Usage: gestalt playwright install [VERSION] | update [VERSION] [--prune-offline] | version [--json] | doctor [--json] [--launch] [--cwd ROOT] [--executable-path PATH] | mcp --cwd ROOT [--executable-path PATH]\nStop all managed Playwright clients before using --prune-offline to keep only the active release. Install adds missing system Chrome on Debian amd64. Chrome is externally maintained; update, startup and doctor never download it. --launch tests a disposable local page.'); return; }
   if (['install','update'].includes(action)) {
-    if(args.length>1)fail('usage: gestalt playwright '+action+' [VERSION]');
+    const prune = action === 'update' && args.at(-1) === '--prune-offline';
+    if (prune) args.pop();
+    if(args.length>1)fail('usage: gestalt playwright '+action+' [VERSION]'+(action==='update'?' [--prune-offline]':''));
     if(action==='install' && !args.length) {try {installed(); console.error('gestalt: Playwright already installed and validated');return;}catch{}}
-    await install(args[0] || (action === 'install' ? '0.0.83' : undefined));return;
+    await install(args[0] || (action === 'install' ? '0.0.83' : undefined),prune);return;
   }
   if(action==='version') {
     if(args.length && !(args.length===1 && args[0]==='--json')) fail('usage: gestalt playwright version [--json]');

@@ -7,7 +7,7 @@ import test from 'node:test';
 const manager = resolve('public/gestalt');
 const sri = 'sha512-' + 'A'.repeat(86) + '==';
 const names = ['browser_navigate','browser_fill_form','browser_take_screenshot','browser_snapshot','browser_run_code_unsafe','browser_evaluate','browser_install'];
-const server = `if(process.argv.includes('--help')) {console.log('--headless --user-data-dir --executable-path --no-webmcp');process.exit();}
+const server = `require('./dependency.cjs');if(process.argv.includes('--help')) {console.log('--headless --user-data-dir --executable-path --no-webmcp');process.exit();}
 let b='';process.stdin.on('data',chunk=>{b+=chunk;while(b.includes('\\n')){const i=b.indexOf('\\n'),v=JSON.parse(b.slice(0,i));b=b.slice(i+1);if(v.id)console.log(JSON.stringify({jsonrpc:'2.0',id:v.id,result:v.method==='tools/list'?{tools:${JSON.stringify(names)}.map(name=>({name,inputSchema:{type:'object'}}))}:{protocolVersion:'2024-11-05',capabilities:{},serverInfo:{name:'fixture',version:'1'}}}));}});`;
 async function fixture(t) {
   const base = await mkdtemp(join(tmpdir(),'playwright lifecycle '));
@@ -24,11 +24,12 @@ const a=process.argv.slice(2),root=process.cwd();
 fs.appendFileSync(log,JSON.stringify({args:a,env:process.env,cwd:root})+'\\n');
 if(fs.existsSync(path.join(base,'fail')))process.exit(22);
 if(fs.existsSync(path.join(base,'delay')))Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,1500);
-if(a[0]==='view'){console.log(JSON.stringify({version:'0.0.83',dist:{integrity:sri}}));process.exit();}
+if(a[0]==='view'){const version=fs.existsSync(path.join(base,'updated'))?'0.0.84':'0.0.83';console.log(JSON.stringify({version,dist:{integrity:sri}}));process.exit();}
 const d=JSON.parse(fs.readFileSync('package.json')),version=d.dependencies['@playwright/mcp'];
 if(a.includes('--package-lock-only')){fs.writeFileSync('package-lock.json',JSON.stringify({packages:{'node_modules/@playwright/mcp':{version,integrity:fs.existsSync(path.join(base,'bad-integrity'))?'bad':sri,resolved:'https://registry.npmjs.org/@playwright/mcp/-/mcp-'+version+'.tgz'}}}));process.exit();}
 const target=path.join(root,'node_modules/@playwright/mcp');fs.mkdirSync(target,{recursive:true});
 fs.writeFileSync(path.join(target,'package.json'),JSON.stringify({version}));
+fs.writeFileSync(path.join(target,'dependency.cjs'),'');
 fs.writeFileSync(path.join(target,'cli.js'),fs.existsSync(path.join(base,'bad-catalog'))?'process.exit(1)':${JSON.stringify(server)});
 `,{mode:0o755});
   const env={...process.env,PATH:bin+':'+process.env.PATH,GESTALT_HOME:home};
@@ -54,18 +55,43 @@ test('fresh install pins integrity and standard catalog, reinstall is offline an
   assert.equal((await stat(join(f.home,'playwright'))).mode&0o777,0o700);
   assert.equal((await stat(join(f.home,'playwright/active.json'))).mode&0o777,0o600);
 });
-test('explicit version is validated, updates retain old releases and never share npm config/hooks',async t=>{
+test('pinned and latest updates reuse the active package, real upgrades preserve live releases',async t=>{
   const f=await fixture(t);assert.equal(f.run(['install','0.0.83']).status,0);const before=await f.active();
   const cookies=join(f.home,'playwright/workspaces/test/chrome/cookies');await mkdir(join(cookies,'..'),{recursive:true});await writeFile(cookies,'retain');
-  assert.equal(f.run(['update','0.0.83']).status,0);const after=await f.active();assert.notEqual(before.release,after.release);await stat(before.release);assert.equal(await readFile(cookies,'utf8'),'retain');
+  assert.equal(f.run(['update','0.0.83']).status,0);
+  assert.equal(f.run(['update']).status,0);assert.deepEqual(await f.active(),before);
+  assert.equal((await readdir(join(f.home,'playwright'))).filter(n=>n.startsWith('release-')).length,1);
+  await writeFile(join(f.base,'updated'),'');
+  const upgrade=f.run(['update']);assert.equal(upgrade.status,0);assert.match(upgrade.stderr,/gestalt playwright update 0\.0\.84 --prune-offline/);
+  const after=await f.active();assert.notEqual(before.release,after.release);await stat(before.release);assert.equal(await readFile(cookies,'utf8'),'retain');
   const entries=(await readFile(f.log,'utf8')).trim().split('\n').map(JSON.parse);
-  assert.equal(entries.length,6);
+  assert.equal(entries.length,7);
   for(const e of entries){assert.equal(e.env.PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD,'1');assert.equal(e.env.npm_config_ignore_scripts,'true');assert.equal(e.env.npm_config_engine_strict,'true');assert.equal(e.env.npm_config_registry,'https://registry.npmjs.org/');assert.equal(e.env.PLAYWRIGHT_MCP_PORT,undefined);assert.equal(e.env.NODE_OPTIONS,undefined);}
   for(const version of ['latest','../1.0.0','1.0.0-beta','--help'])assert.equal(f.run(['update',version]).status,1);
 });
+test('a pinned update repairs missing dependencies even when the descriptor still validates',async t=>{
+  const f=await fixture(t);assert.equal(f.run(['install']).status,0);const before=await f.active();
+  await rm(join(before.release,'node_modules/@playwright/mcp/dependency.cjs'));
+  assert.equal(f.run(['version']).status,0);
+  const repair=f.run(['update',before.version]);assert.equal(repair.status,0,repair.stderr);
+  assert.notEqual((await f.active()).release,before.release);
+});
+test('offline pruning keeps the validated active release, workspace data and unrecognized directories',async t=>{
+  const f=await fixture(t);assert.equal(f.run(['install']).status,0);
+  const old=await f.active(),root=join(f.home,'playwright');
+  const foreign=join(root,'release-1.0.0-abcdef'),output=join(root,'workspaces','output'),alias=join(root,'release-2.0.0-abcdef');
+  await mkdir(foreign);await mkdir(output,{recursive:true});await symlink(output,alias);
+  await writeFile(join(f.base,'updated'),'');assert.equal(f.run(['update','--prune-offline']).status,0);
+  const current=await f.active();assert.equal(current.version,'0.0.84');
+  await assert.rejects(stat(old.release),{code:'ENOENT'});
+  await writeFile(join(f.base,'fail'),'');
+  const repeat=f.run(['update','0.0.84','--prune-offline']);assert.equal(repeat.status,0,repeat.stderr);
+  assert.deepEqual(await f.active(),current);
+  for(const path of [current.release,foreign,output,alias])await stat(path);
+});
 for(const failure of ['fail','bad-integrity','bad-catalog'])test('failed staging preserves active: '+failure,async t=>{
   const f=await fixture(t);assert.equal(f.run(['install']).status,0);const before=await f.active();
-  await writeFile(join(f.base,failure),'');assert.equal(f.run(['update']).status,1);assert.deepEqual(await f.active(),before);
+  await writeFile(join(f.base,'updated'),'');await writeFile(join(f.base,failure),'');assert.equal(f.run(['update','--prune-offline']).status,1);assert.deepEqual(await f.active(),before);
   assert.ok(!(await readdir(join(f.home,'playwright'))).includes('.install-lock'));
   assert.equal((await readdir(join(f.home,'playwright'))).filter(n=>n.startsWith('release-')).length,1);
 });

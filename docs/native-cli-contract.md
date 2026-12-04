@@ -51,7 +51,7 @@ parse arguments or change the current permissive/strict behavior of handlers.
 | mobile | Strip one leading `--`; preserve remaining Mobile argv; reject `--xerj`/`--xerj=...` before setup. |
 | scratch | help; `inspect`, `recover`, `inspect-tool-leases`, `recover-tool-leases`; `--cwd ROOT --owner ID`; recovery additionally requires matching `--expect TOKEN --confirm-quiescent`. |
 | serena | help; `install`; `update [VERSION] [--prune-offline]`; `version`/`-V`/`--version`; `doctor [--cwd ROOT] [--json]`; `index --cwd ROOT`; `mcp --cwd ROOT`. MCP context/mode/project cannot be overridden. |
-| playwright | help; `install [VERSION]`, `update [VERSION]`, `version [--json]`, `doctor [--json] [--launch] [--executable-path PATH]`, `mcp --cwd ROOT`; reject direct `__backend`. Embedded runtime owns detailed validation. |
+| playwright | help; `install [VERSION]`, `update [VERSION] [--prune-offline]`, `version [--json]`, `doctor [--json] [--launch] [--executable-path PATH]`, `mcp --cwd ROOT`; reject direct `__backend`. Embedded runtime owns detailed validation. |
 | path | No args/text, `--json`, or one managed name: bin, org-plan, context-mode-cli, mobile, context-mode/context-mode-runtime, context-mode-plugin, gestalt-plugin, codex-home, gestalt-home. |
 | skills | help; `install`, `update`, `status [--json]`; collection maintenance is separate from profile activation. |
 | skills-export, skills-import | Export optional archive path; import requires archive; preserve profile and archive validation/transaction rules. |

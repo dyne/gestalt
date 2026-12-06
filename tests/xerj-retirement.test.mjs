@@ -42,7 +42,7 @@ test('obsolete manual entrypoints fail before side effects and public help stays
   const f = await fixture(t);
   const bin = join(f.root, 'bin'); await mkdir(bin);
   const marker = join(f.root, 'unexpected-execution');
-  for (const name of ['curl', 'codex', 'kimi']) await writeFile(join(bin, name), `#!/usr/bin/env bash\nprintf called >> ${JSON.stringify(marker)}\nexit 1\n`, { mode: 0o755 });
+  for (const name of ['curl', 'codex']) await writeFile(join(bin, name), `#!/usr/bin/env bash\nprintf called >> ${JSON.stringify(marker)}\nexit 1\n`, { mode: 0o755 });
   const env = { ...f.env, PATH: bin + ':' + process.env.PATH };
   for (const args of [['xerj'], ['xerj', 'mcp'], ['xerj', 'ensure-ready'], ['xerj', 'install'], ['update', 'xerj'], ['update', '--component', 'xerj'], ['update-restart', 'xerj']]) {
     await assert.rejects(exec('bash', [f.manager, ...args], { env }), error => {

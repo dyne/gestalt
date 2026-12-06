@@ -373,8 +373,8 @@ gestalt update --component playwright
 
 Explicitly selecting `serena` or `playwright` installs that component if absent.
 The `--component NAME` form is equivalent to a positional component name.
-`--extra-skills` is supported only with `all` or `gestalt`. Node, npm, Codex,
-Kimi, and system language servers remain managed by their own installers.
+`--extra-skills` is supported only with `all` or `gestalt`. Node, npm, Codex
+and system language servers remain managed by their own installers.
 Release validation still applies to managed component updates.
 
 When you are already working in a supported Unix session opened through Gestalt Mobile, use:

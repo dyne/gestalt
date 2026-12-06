@@ -41,8 +41,13 @@ test('help, missing version and doctor leave managed state absent',async t=>{
   const f=await fixture(t);
   assert.equal(f.run(['help']).status,0);
   assert.equal(f.run(['version']).status,1);
-  const d=f.run(['doctor','--json']);assert.equal(d.status,1);
-  assert.equal(JSON.parse(d.stdout).package.ready,false);
+  const d=f.run(['doctor','--json','--launch','--executable-path',join(f.base,'bin/google-chrome')]);
+  assert.equal(d.status,1);
+  const report=JSON.parse(d.stdout);
+  assert.equal(report.chrome.ready,true);
+  assert.equal(report.package.ready,false);
+  assert.equal(report.browserTest,'not-run');
+  assert.match(d.stderr,/gestalt playwright install/);
   assert.deepEqual((await readdir(f.base)).sort(),['bin']);
 });
 test('fresh install pins integrity and standard catalog, reinstall is offline and immutable',async t=>{

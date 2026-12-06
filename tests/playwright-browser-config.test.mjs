@@ -16,7 +16,7 @@ function browserResolver(available) {
     fs: {
       constants: { X_OK: 1 },
       accessSync: (executable) => { if (!available.includes(executable)) throw Error('missing'); },
-      realpathSync: (executable) => executable,
+      realpathSync: (executable) => executable === '/snap/bin/chromium' ? '/usr/bin/snap' : executable,
     },
     spawnSync: (executable, args) => {
       calls.push({ executable, args: [...args] });
@@ -35,6 +35,14 @@ test('production MCP resolves system Chrome and never discovers a bundled browse
   assert.deepEqual(cachedOnly.calls, []);
   assert.equal(installed.browser('/missing/custom-chrome').ready, false);
   assert.equal(installed.calls.length, 1);
+});
+
+test('uses the probed Snap Chromium alias for automatic and explicit launches', () => {
+  const alias = '/snap/bin/chromium';
+  const installed = browserResolver([alias]);
+  assert.equal(installed.browser().executable, alias);
+  assert.equal(installed.browser(alias).executable, alias);
+  assert.deepEqual(installed.calls.map(call => call.executable), [alias, alias]);
 });
 
 test('documentation browser tests select installed Chrome without a bundled fallback', async () => {

@@ -20,6 +20,10 @@ export function createRuntimeHandlers(metadata: CliMetadata, terminal?: RuntimeT
     'skills-export': skillsTransferHandler(metadata, 'export', ownershipHelper),
     'skills-import': skillsTransferHandler(metadata, 'import', ownershipHelper),
     scratch: scratchHandler, '__scratch-hook': scratchHookHandler, '__codex-app-server': appServerHandler(),
+    clean: async (_invocation, streams) => {
+      await streams.stderr(Buffer.from('gestalt: clean requires Linux process and mount information\n'));
+      return 1;
+    },
     cli: cliHandler(false, undefined, terminal), '__cli-owned': cliHandler(true, undefined, terminal),
     serena: deferredTool('serena'), playwright: deferredTool('playwright'),
     mobile: async (invocation, streams) => {

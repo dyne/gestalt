@@ -39,6 +39,7 @@ running Gestalt on Windows.
 | `gestalt skills-export [ARCHIVE]` | Export installed skills and skill profiles to a portable `.tar.gz` archive |
 | `gestalt skills-import ARCHIVE` | Merge a validated skills archive into this installation |
 | `gestalt scratch --help` | List the read-only inspection and explicit offline recovery commands |
+| `gestalt clean [--cwd ROOT] [--apply]` | Preview or remove old temporary data on Linux |
 | `gestalt help` | Print command help |
 
 ## Launch Codex
@@ -410,6 +411,29 @@ check. Status exits zero only for a ready collection, and nonzero for missing,
 damaged, busy or recovery-required state. Help and status perform no download,
 installation, recovery or profile write. See [optional skills](../agents/skills.md#optional-dyneorg-collection)
 for activation, collision handling, portable transfer and release rules.
+
+## Clean old temporary data
+
+```sh
+gestalt clean
+gestalt clean --aggressive --apply
+gestalt clean --cwd /path/to/workspace --workspace-only --older-than 14
+```
+
+On Linux, `gestalt clean` previews candidates by size. `--apply` removes them
+and reports the estimated allocated space recovered. The workspace scan always
+defaults to `~/gestalt`, regardless of the directory where you run the command.
+It looks for old entries in workspace `tmp`, `temp`, `.tmp`, and `.temp`
+directories and for legacy temporary names. The system scan covers recognized
+Gestalt leftovers in `/tmp` and `/var/tmp`. `--workspace-only` limits the scan
+to the selected workspace.
+
+The minimum age is seven days. `--aggressive` reduces it to one day and includes
+private `tmp.*` and `tmp-*` directories in system temp. `--older-than DAYS`
+overrides the age. Recent activity anywhere inside a candidate keeps the whole
+candidate. Cleanup protects tracked files, Git checkouts inside temporary trees,
+mounted filesystems, managed session scratch, and paths held by visible running
+processes. Close applications using the temporary data before applying the cleanup.
 
 ## Inspect retained scratch state
 

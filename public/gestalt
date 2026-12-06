@@ -843,6 +843,8 @@ Commands:
                             Inspect an empty Mobile containment fence (read-only).
   scratch recover --cwd ROOT --owner ID --expect TOKEN --confirm-quiescent
                             Offline recovery after all owner processes have stopped.
+  clean [--cwd ROOT] [--apply]
+                            Preview or remove old temporary data (Linux, default ~/gestalt).
   playwright install [VERSION] Install MCP; add missing system Chrome on Debian amd64.
   playwright update [VERSION] [--prune-offline]
                                Reuse a matching release; prune older ones after browser shutdown.
@@ -1926,6 +1928,273 @@ process[Symbol.for('gestalt.stdin.fd')] = 4;
   }});
 }
 $program
+NODE
+}
+
+# The standalone manager is distributed as a single file.
+command_clean() {
+  require_command node
+  exec node --input-type=commonjs - "$@" <<'NODE'
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+
+const help = `Usage: gestalt clean [--cwd ROOT] [--dry-run | --apply]
+                     [--older-than DAYS] [--aggressive] [--workspace-only]
+
+Preview old temporary data on Linux. Use --apply to delete the listed candidates.
+--cwd defaults to ~/gestalt. The scan includes workspace temporary directories
+and recognized Gestalt leftovers in /tmp and /var/tmp.
+--aggressive lowers the default age from 7 days to 1 day and includes private
+mktemp-style directories in system temp. --older-than overrides either age.
+--workspace-only skips system temp. Managed session scratch is retained.
+`;
+const day = 86400000;
+const tempRoots = new Set(['tmp', 'temp', '.tmp', '.temp']);
+const persistent = new Set(['.git', '.hg', '.svn', '.gestalt', '.codex', '.codex-gestalt',
+  '.agents', '.gestalt-owner.json', '.gestalt-runtime.json', 'sessions', 'HEAD']);
+const prune = new Set(['node_modules', 'vendor', 'dist', 'build', 'target', 'runtime', 'plugins']);
+const gestaltTemp = /^(?:gestalt-(?:chrome|skills-export|skills-import|update)\.|gestalt-(?:cli-playwright|sandbox-doctor|serena-doctor|xerj-regression)-|playwright-probe-).+/;
+const legacyTemp = /^(?:\.?tmp[.-].+|\.ctx-mode-.+|.+\.(?:tmp|temp))$/;
+const contains = (parent, child) => child === parent || child.startsWith(parent + '/');
+const missing = error => ['ENOENT', 'ESRCH', 'ENOTDIR'].includes(error.code);
+
+function parse(args) {
+  const options = { workspace: path.join(process.env.HOME, 'gestalt') };
+  for (let i = 0; i < args.length; i++) {
+    const [option, ...rest] = args[i].split('=');
+    if (['--cwd', '--older-than'].includes(option)) {
+      const value = rest.length ? rest.join('=') : args[++i];
+      if (!value || value.startsWith('--')) throw Error(`${option} requires a value`);
+      if (option === '--cwd') options.workspace = path.resolve(value);
+      else if (/^[1-9]\d{0,3}$/.test(value)) options.days = Number(value);
+      else throw Error('--older-than requires a whole number from 1 to 9999');
+    } else if (['--apply', '--dry-run', '--aggressive', '--workspace-only'].includes(args[i])) {
+      options[option] = true;
+    } else throw Error(`unknown clean option ${JSON.stringify(args[i])} (run 'gestalt clean --help')`);
+  }
+  if (options['--apply'] && options['--dry-run']) throw Error('choose either --apply or --dry-run');
+  return options;
+}
+
+function mountPoints() {
+  return new Set(fs.readFileSync('/proc/self/mountinfo', 'utf8').trimEnd().split('\n').map(line =>
+    line.split(' ')[4].replace(/\\([0-7]{3})/g, (_, octal) => String.fromCharCode(parseInt(octal, 8)))));
+}
+
+function repositoryAt(dir) {
+  const git = path.join(dir, '.git');
+  const marker = fs.lstatSync(git, { throwIfNoEntry: false });
+  // An empty .git mount may be a sandbox placeholder. A pointer can identify
+  // a linked worktree even after its original repository has moved.
+  return Boolean(marker && (!marker.isDirectory() || fs.lstatSync(path.join(git, 'HEAD'), { throwIfNoEntry: false }))) ||
+    ['.hg', '.svn'].some(name => fs.lstatSync(path.join(dir, name), { throwIfNoEntry: false }));
+}
+
+function inUse(candidates, uid) {
+  const used = new Set();
+  if (!candidates.size) return used;
+  const check = value => {
+    if (!value.startsWith('/')) return;
+    let current = path.normalize(value.replace(/ \(deleted\)$/, ''));
+    while (current !== '/') {
+      if (candidates.has(current)) used.add(current);
+      current = path.dirname(current);
+    }
+  };
+  const read = action => {
+    try { return action(); }
+    catch (error) {
+      if (!missing(error) && !['EACCES', 'EPERM', 'EINVAL'].includes(error.code)) throw error;
+      return '';
+    }
+  };
+  for (const pid of fs.readdirSync('/proc').filter(name => /^\d+$/.test(name))) {
+    const dir = `/proc/${pid}`;
+    if (read(() => fs.statSync(dir).uid) !== uid) continue;
+    const cwd = read(() => fs.readlinkSync(path.join(dir, 'cwd')));
+    check(cwd);
+    for (const name of ['exe', 'root']) check(read(() => fs.readlinkSync(path.join(dir, name))));
+    for (const fd of read(() => fs.readdirSync(path.join(dir, 'fd')))) {
+      check(read(() => fs.readlinkSync(path.join(dir, 'fd', fd))));
+    }
+    for (const arg of read(() => fs.readFileSync(path.join(dir, 'cmdline'), 'utf8')).split('\0')) {
+      const value = arg.startsWith('--') && arg.includes('=') ? arg.slice(arg.indexOf('=') + 1) : arg;
+      check(cwd && /^\.{1,2}\//.test(value) ? path.resolve(cwd, value) : value);
+    }
+    for (const entry of read(() => fs.readFileSync(path.join(dir, 'environ'), 'utf8')).split('\0')) {
+      const match = /^(TMPDIR|TMP|TEMP)=(.*)$/s.exec(entry);
+      if (match) check(match[2]);
+    }
+    for (const line of read(() => fs.readFileSync(path.join(dir, 'maps'), 'utf8')).split('\n')) {
+      const match = /^\S+\s+\S+\s+\S+\s+\S+\s+\d+\s+(\/.*)$/.exec(line);
+      if (match) check(match[1]);
+    }
+  }
+  return used;
+}
+
+function clean(options) {
+  const uid = process.getuid();
+  const cutoff = Date.now() - (options.days ?? (options['--aggressive'] ? 1 : 7)) * day;
+  const workspace = fs.realpathSync(options.workspace);
+  const home = fs.realpathSync(process.env.HOME);
+  const protectedRoots = [process.env.GESTALT_HOME || path.join(home, '.gestalt'),
+    process.env.CODEX_HOME || path.join(home, '.codex-gestalt')].map(root => {
+    try { return fs.realpathSync(root); }
+    catch (error) { if (!missing(error)) throw error; return path.resolve(root); }
+  });
+  const reserved = name => persistent.has(name) || /^gs-\d+$/.test(name);
+  const workspaceInfo = fs.statSync(workspace);
+  if (workspace !== options.workspace || ['/', home, '/tmp', '/var/tmp'].includes(workspace) ||
+      workspace.split('/').some(reserved) || protectedRoots.some(root => contains(root, workspace)) ||
+      !workspaceInfo.isDirectory() || workspaceInfo.uid !== uid) throw Error(`unsafe workspace root ${JSON.stringify(options.workspace)}`);
+
+  let mounts = mountPoints();
+  let failures = 0;
+  const failed = (file, error) => {
+    console.error(`gestalt: ${JSON.stringify(file)}: ${error.message}`);
+    failures++;
+  };
+  const candidates = new Map();
+  function collect(file, device, repo) {
+    if (!contains(file, workspace) && !protectedRoots.some(root => contains(root, file) || contains(file, root))) {
+      candidates.set(file, { device, repo });
+    }
+  }
+
+  function findWorkspaceTemps(dir, device, repo) {
+    try {
+      const entries = fs.readdirSync(dir, { withFileTypes: true });
+      // Out-of-source CMake builds include tmp directories used on later builds.
+      if (entries.some(entry => entry.name === 'CMakeCache.txt') && entries.some(entry => entry.name === 'CMakeFiles')) return;
+      if (entries.some(entry => entry.name === 'HEAD') && entries.some(entry => entry.name === 'objects')) return;
+      if (repositoryAt(dir)) repo = dir;
+      for (const entry of entries) {
+        const name = entry.name;
+        const file = path.join(dir, name);
+        if (reserved(name) || prune.has(name) || mounts.has(file) || entry.isSymbolicLink() ||
+            protectedRoots.some(root => contains(root, file))) continue;
+        if (tempRoots.has(name) && entry.isDirectory()) {
+          const info = fs.lstatSync(file);
+          if (!info.isDirectory() || info.uid !== uid || info.dev !== device) continue;
+          for (const child of fs.readdirSync(file)) if (!reserved(child)) collect(path.join(file, child), device, repo);
+        } else if (gestaltTemp.test(name) || legacyTemp.test(name)) {
+          collect(file, device, repo);
+        } else if (!repo && !name.startsWith('.') && entry.isDirectory()) {
+          const info = fs.lstatSync(file);
+          if (info.isDirectory() && info.dev === device && info.uid === uid) findWorkspaceTemps(file, device, repo);
+        }
+      }
+    } catch (error) { if (!missing(error)) failed(dir, error); }
+  }
+
+  let enclosingRepo;
+  for (let dir = workspace; dir !== '/'; dir = path.dirname(dir)) {
+    if (repositoryAt(dir)) {
+      enclosingRepo = dir;
+      break;
+    }
+  }
+  findWorkspaceTemps(workspace, workspaceInfo.dev, enclosingRepo);
+  if (!options['--workspace-only']) {
+    for (const dir of ['/tmp', '/var/tmp']) {
+      try {
+        const device = fs.statSync(dir).dev;
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+          const file = path.join(dir, entry.name);
+          if (gestaltTemp.test(entry.name) || (options['--aggressive'] && entry.isDirectory() &&
+              /^\.?tmp[.-][\w-]+$/.test(entry.name) && (fs.lstatSync(file).mode & 0o077) === 0)) {
+            collect(file, device);
+          }
+        }
+      } catch (error) { if (!missing(error)) failed(dir, error); }
+    }
+  }
+
+  function measure(file, device, top = true) {
+    const info = fs.lstatSync(file);
+    const modified = info.isFile() ? Math.max(info.mtimeMs, info.atimeMs) : info.mtimeMs;
+    if (info.uid !== uid || info.dev !== device || mounts.has(file) || modified >= cutoff ||
+        reserved(path.basename(file)) || !(info.isDirectory() || info.isFile() || (!top && info.isSymbolicLink()))) return null;
+    // Hard-linked data may still occupy blocks after this name is dropped.
+    let bytes = info.isFile() && info.nlink > 1 ? 0 : info.blocks * 512;
+    if (info.isDirectory()) {
+      for (const name of fs.readdirSync(file)) {
+        const childBytes = measure(path.join(file, name), device, false);
+        if (childBytes === null) return null;
+        bytes += childBytes;
+      }
+    }
+    return bytes;
+  }
+
+  const gitEnv = { ...process.env, GIT_OPTIONAL_LOCKS: '0' };
+  for (const name of ['GIT_DIR', 'GIT_COMMON_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_PREFIX']) delete gitEnv[name];
+  function eligible(file, { device, repo }, expected) {
+    const info = fs.lstatSync(file);
+    if (info.isSymbolicLink() || fs.realpathSync(file) !== file ||
+        (expected && (info.ino !== expected.ino || info.ctimeMs !== expected.ctimeMs))) return null;
+    if (repo) {
+      if (!fs.existsSync(path.join(repo, '.git'))) return null;
+      const git = spawnSync('git', ['--literal-pathspecs', '-C', repo, 'ls-files', '-z', '--', file],
+        { encoding: 'utf8', env: gitEnv });
+      if (git.status !== 0) throw Error(`cannot check tracked files: ${git.error?.message || git.stderr.trim()}`);
+      if (git.stdout) return null;
+    }
+    const bytes = measure(file, device);
+    return bytes === null ? null : { bytes, info };
+  }
+
+  const list = [];
+  for (const [file, candidate] of candidates) {
+    try {
+      const item = eligible(file, candidate);
+      if (item) list.push({ file, ...item });
+    } catch (error) { if (!missing(error)) failed(file, error); }
+  }
+  list.sort((a, b) => b.bytes - a.bytes || a.file.localeCompare(b.file));
+  const apply = options['--apply'];
+  const used = inUse(new Set(list.map(item => item.file)), uid);
+  if (apply) mounts = mountPoints();
+  let total = 0;
+  let count = 0;
+  for (const { file, bytes, info } of list) {
+    if (used.has(file)) {
+      console.log(`Keep (in use) ${JSON.stringify(file)}`);
+      continue;
+    }
+    try {
+      let size = bytes;
+      if (apply) {
+        const current = eligible(file, candidates.get(file), info);
+        if (!current) continue;
+        size = current.bytes;
+        const result = spawnSync('rm', ['-rf', '--one-file-system', '--', file], { encoding: 'utf8' });
+        if (result.status !== 0) throw Error(result.error?.message || result.stderr.trim() || 'removal failed');
+      }
+      total += size;
+      count++;
+      console.log(`${apply ? 'Removed' : 'Would remove'} ${size} B ${JSON.stringify(file)}`);
+    } catch (error) { if (!missing(error)) failed(file, error); }
+  }
+  console.log(`${apply ? 'Cleaned' : 'Dry run'}: ${count} item(s), ${(total / 1048576).toFixed(2)} MiB estimated.`);
+  if (!apply && count) console.log('Use --apply to remove these candidates.');
+  return failures ? 1 : 0;
+}
+
+try {
+  const args = process.argv.slice(2);
+  if (args.length === 1 && ['--help', '-h', 'help'].includes(args[0])) process.stdout.write(help);
+  else {
+    const options = parse(args);
+    if (process.platform !== 'linux') throw Error('clean requires Linux process and mount information');
+    process.exitCode = clean(options);
+  }
+} catch (error) {
+  console.error(`gestalt: ${error.message}`);
+  process.exitCode = 1;
+}
 NODE
 }
 
@@ -6254,6 +6523,7 @@ main() {
         exec_node_program "$(session_scratch_runtime)" scratch "$@"
       fi
       ;;
+    clean) command_clean "$@" ;;
     cli) command_cli "$@" ;;
     mobile) command_mobile "$@" ;;
     xerj) die 'Xerj has been retired; run gestalt update to migrate managed configuration. User data is retained.' ;;

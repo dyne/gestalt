@@ -27,6 +27,10 @@ mkdir -p -- "$fake_bin" "$test_home"
 cat > "$fake_bin/git" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
+if [[ ${1:-} == ls-remote && ${4:-} == https://github.com/dyne/gestalt-agents.git ]]; then
+  printf '%s\trefs/tags/v2.0.0\n' "$GESTALT_TEST_AGENTS_REF"
+  exit 0
+fi
 for argument in "$@"; do
   if [[ $argument == fetch ]]; then printf 'skills-fetch|once\n' >> "${GESTALT_TEST_LOG:?}"; fi
 done
@@ -113,6 +117,13 @@ fi
 if [[ ${1:-} == plugin && ${2:-} == marketplace && ( ${3:-} == add || ${3:-} == upgrade ) ]]; then
   setup="${CODEX_HOME:?}/.tmp/marketplaces/dyne-gestalt-agents/gestalt-setup.sh"
   mkdir -p -- "$(dirname -- "$setup")"
+  if [[ ${3:-} == add ]]; then
+    [[ $4 == "dyne/gestalt-agents@$GESTALT_TEST_AGENTS_REF" ]]
+    "$GESTALT_TEST_REAL_GIT" -C "${setup%/*}" init -q
+    "$GESTALT_TEST_REAL_GIT" -C "${setup%/*}" fetch -q "$GESTALT_TEST_AGENTS_REPO" HEAD
+    "$GESTALT_TEST_REAL_GIT" -C "${setup%/*}" checkout -q FETCH_HEAD
+    printf '\n[marketplaces.dyne-gestalt-agents]\nsource_type = "git"\nsource = "https://github.com/dyne/gestalt-agents.git"\nref = "%s"\n' "$GESTALT_TEST_AGENTS_REF" >> "$CODEX_HOME/config.toml"
+  fi
   cat > "$setup" <<'SETUP'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -190,6 +201,12 @@ export GESTALT_HOME=$test_home/.gestalt
 export GESTALT_INSTALL_BASE_URL=file://$repo_root/public
 # Exercise the fixture's managed paths, regardless of the invoking relay's paths.
 unset GESTALT_MOBILE_BIN GESTALT_CONTEXT_MODE_RUNTIME GESTALT_CONTEXT_MODE_PLUGIN_ROOT GESTALT_AGENTS_PLUGIN_ROOT
+
+export GESTALT_TEST_AGENTS_REPO=$test_root/agents-source
+"$real_git" init -q "$GESTALT_TEST_AGENTS_REPO"
+"$real_git" -C "$GESTALT_TEST_AGENTS_REPO" -c user.name=test -c user.email=test@example.invalid commit --allow-empty -qm release
+GESTALT_TEST_AGENTS_REF=$("$real_git" -C "$GESTALT_TEST_AGENTS_REPO" rev-parse HEAD)
+export GESTALT_TEST_AGENTS_REF
 
 mkdir -p -- "$CODEX_HOME"
 cat > "$CODEX_HOME/config.toml" <<'EOF'

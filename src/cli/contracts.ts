@@ -10,7 +10,7 @@ export const internalCommandNames = [
 ] as const;
 export const commandAliases = { '--help': 'help', '-h': 'help', '--version': 'version', '-V': 'version' } as const;
 export const retiredCommandNames = ['xerj'] as const;
-export const updateComponents = ['all', 'gestalt', 'serena', 'playwright'] as const;
+export const updateComponents = ['all', 'gestalt', 'mobile', 'serena', 'playwright'] as const;
 export const scratchEnvironmentNames = ['GESTALT_SESSION_TMP_CONTEXT', 'TMPDIR', 'TMP', 'TEMP'] as const;
 
 export type CommandName = typeof commandNames[number];

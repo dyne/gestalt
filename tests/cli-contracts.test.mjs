@@ -17,7 +17,7 @@ test('migration inventory covers the current dispatcher, aliases and update sele
   assert.deepEqual(dispatched.sort(), [...commandNames, ...internalCommandNames.filter(name => name !== '__updated-manager'),
     ...Object.keys(commandAliases), ...retiredCommandNames].sort());
   assert.match(main, /\[\[ \$\{1:-\} == __updated-manager \]\]/);
-  assert.deepEqual(updateComponents, ['all', 'gestalt', 'serena', 'playwright']);
+  assert.deepEqual(updateComponents, ['all', 'gestalt', 'mobile', 'serena', 'playwright']);
 });
 
 test('real standalone and npm wrappers preserve read-only help/version/error contracts', async t => {

@@ -868,6 +868,7 @@ Commands:
 Update components (also accepted as --component COMPONENT):
   all                       Gestalt core plus installed Serena and Playwright (default).
   gestalt                   Manager, Agents, Mobile, and context-mode runtime.
+  mobile                    Gestalt Mobile package only.
   serena                    Latest stable Serena and its private uv/Python tooling.
   playwright                Stable Playwright MCP package; Chrome is externally maintained.
 
@@ -2064,6 +2065,7 @@ try {
       !Array.isArray(d.tools) || !['find_symbol','get_symbols_overview','replace_symbol_body'].every(n => d.tools.some(t => t.name === n && t.inputSchema))) throw Error();
   for (const p of [d.python, d.executable, d.uv]) fs.accessSync(p, fs.constants.X_OK);
   if (!fs.statSync(d.pythonInstallDir).isDirectory()) throw Error();
+  if (process.argv[3] === 'installed') { console.log(d.version); process.exit(0); }
   const py = spawnSync(d.python, ['-I', '-B', '-c',
     'import importlib.metadata, json, sys; print(json.dumps({"serena":importlib.metadata.version("serena-agent"),"python":".".join(map(str,sys.version_info[:3]))}))'],
     {encoding:'utf8',timeout:5000,maxBuffer:65536});
@@ -4012,6 +4014,11 @@ command_install() {
 command_update() {
   parse_update_options "$@"
   case $update_component in
+    mobile)
+      install_mobile
+      log 'update complete (mobile)'
+      return 0
+      ;;
     all | gestalt)
       update_manager
       prepare_agents_homes
@@ -4061,13 +4068,13 @@ parse_update_options() {
       --extra-skills) include_extra_skills=true ;;
       -h | --help) usage; exit 0 ;;
       --component)
-        (($# >= 2)) || die '--component requires all, gestalt, serena, or playwright'
+        (($# >= 2)) || die '--component requires all, gestalt, mobile, serena, or playwright'
         [[ $component_selected == false ]] || die 'select only one update component'
         update_component=$2
         component_selected=true
         shift
         ;;
-      all | gestalt | serena | playwright)
+      all | gestalt | mobile | serena | playwright)
         [[ $component_selected == false ]] || die 'select only one update component'
         update_component=$1
         component_selected=true
@@ -4078,8 +4085,8 @@ parse_update_options() {
   done
   case $update_component in
     xerj) die 'Xerj has been retired; run gestalt update to migrate managed configuration. User data is retained.' ;;
-    all | gestalt | serena | playwright) ;;
-    *) die "unknown update component: $update_component (choose all, gestalt, serena, or playwright)" ;;
+    all | gestalt | mobile | serena | playwright) ;;
+    *) die "unknown update component: $update_component (choose all, gestalt, mobile, serena, or playwright)" ;;
   esac
   [[ $include_extra_skills == false || $update_component == all || $update_component == gestalt ]] ||
     die '--extra-skills requires the all or gestalt update component'
@@ -5553,9 +5560,7 @@ command_mobile() {
     GESTALT_AGENTS_VERSION="$gestalt_agents_version" \
     GESTALT_AGENTS_PLUGIN_ROOT="$gestalt_plugin_root" \
     GESTALT_CONTEXT_MODE_VERSION="$context_mode_version" \
-    GESTALT_SERENA_VERSION="$(serena_versions serena 2>/dev/null || true)" \
-    GESTALT_UV_VERSION="$(serena_versions uv 2>/dev/null || true)" \
-    GESTALT_SERENA_PYTHON_VERSION="$(serena_versions python 2>/dev/null || true)" \
+    GESTALT_SERENA_VERSION="$(serena_versions installed 2>/dev/null || true)" \
     GESTALT_CONTEXT_MODE_PLUGIN_ROOT="$context_mode_plugin_root" \
     GESTALT_CONTEXT_MODE_RUNTIME="$context_mode_runtime" \
     GESTALT_MOBILE_BIN="$mobile_bin" \

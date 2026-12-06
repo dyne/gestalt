@@ -46,7 +46,7 @@ parse arguments or change the current permissive/strict behavior of handlers.
 | version, --version, -V | Manager first, then detected component versions; trailing tokens ignored. |
 | agents | No args/help prints help; exactly `install` or `update` reconciles Agents/context-mode. |
 | install | `--extra-skills`, help; maintains optional collection, Agents and Mobile. |
-| update, update-restart | Zero/one component (`all`, `gestalt`, `serena`, `playwright`), positional or `--component NAME`; `--extra-skills` only for all/gestalt. Restart requires proven live Mobile ownership. |
+| update, update-restart | Zero/one component (`all`, `gestalt`, `mobile`, `serena`, `playwright`), positional or `--component NAME`; `--extra-skills` only for all/gestalt. Restart requires proven live Mobile ownership. |
 | cli | Strip one leading `--`; preserve remaining Codex argv, native stdin and approvals/selectors. `resume` stays a Codex argument, not a manager command. |
 | mobile | Strip one leading `--`; preserve remaining Mobile argv; reject `--xerj`/`--xerj=...` before setup. |
 | scratch | help; `inspect`, `recover`, `inspect-tool-leases`, `recover-tool-leases`; `--cwd ROOT --owner ID`; recovery additionally requires matching `--expect TOKEN --confirm-quiescent`. |
@@ -91,8 +91,7 @@ Manager/Mobile handshake metadata includes `GESTALT_MANAGER_BIN`,
 `GESTALT_MANAGER_VERSION`, `GESTALT_AGENTS_VERSION`, `GESTALT_AGENTS_PLUGIN_ROOT`,
 `GESTALT_CONTEXT_MODE_VERSION`, `GESTALT_CONTEXT_MODE_PLUGIN_ROOT`,
 `GESTALT_CONTEXT_MODE_RUNTIME`, `GESTALT_MOBILE_BIN`, `GESTALT_MOBILE_PID`,
-`GESTALT_MOBILE_RESTART_STATE`, `GESTALT_SERENA_VERSION`, `GESTALT_UV_VERSION`,
-`GESTALT_SERENA_PYTHON_VERSION`, `GESTALT_STARTUP_DIAGNOSTICS_DONE`.
+`GESTALT_MOBILE_RESTART_STATE`, `GESTALT_SERENA_VERSION`, `GESTALT_STARTUP_DIAGNOSTICS_DONE`.
 Helper-specific state remains private to its handler; never log the entire
 environment, config, credentials or protocol payloads as diagnostics.
 

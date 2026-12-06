@@ -157,7 +157,7 @@ test('update help lists component groups without invoking any installer', async 
   const f = await fixture(t, false);
   for (const args of [['update', '--help'], ['update-restart', '--help']]) {
     const { stdout } = await f.run(args);
-    for (const name of ['all', 'gestalt', 'serena'])
+    for (const name of ['all', 'gestalt', 'mobile', 'serena'])
       assert.match(stdout, new RegExp(`^  ${name} +`, 'm'));
     assert.match(stdout, /context-mode/);
     assert.match(stdout, /private uv\/Python/);
@@ -187,7 +187,7 @@ test('post-update diagnostics report a problem without failing the completed upd
   assert.match(stderr, /update complete/);
 });
 
-for (const component of ['all', 'gestalt', 'serena']) {
+for (const component of ['all', 'gestalt', 'mobile', 'serena']) {
   for (const selector of [[component], ['--component', component]]) {
     test(`update ${selector.join(' ')} changes only the selected component group`, async t => {
       const f = await fixture(t, component === 'all' || component === 'gestalt');
@@ -195,7 +195,8 @@ for (const component of ['all', 'gestalt', 'serena']) {
       const core = ['manager', 'skills:update', 'agents:upgrade:false', 'mobile'];
       assert.deepEqual(await f.operations(), component === 'all' ? [...core, 'serena']
         : component === 'gestalt' ? core : [component]);
-      assert.equal(await readFile(f.env.GESTALT_TEST_UPDATE_DIAGNOSTICS, 'utf8'),
+      if (component === 'mobile') await assert.rejects(readFile(f.env.GESTALT_TEST_UPDATE_DIAGNOSTICS), { code: 'ENOENT' });
+      else assert.equal(await readFile(f.env.GESTALT_TEST_UPDATE_DIAGNOSTICS, 'utf8'),
         component === 'serena' ? 'doctor:serena\n' : 'doctor:all\n');
     });
   }
@@ -305,8 +306,8 @@ for (const fail of [false, true]) test(`reloaded detached update worker ${fail ?
   } else await assert.rejects(readFile(state), { code: 'ENOENT' });
 });
 
-for (const scenario of ['all', 'all-with-symlink']) {
-  const component = scenario === 'xerj' ? 'xerj' : 'all';
+for (const scenario of ['all', 'all-with-symlink', 'mobile']) {
+  const component = scenario === 'mobile' ? 'mobile' : 'all';
   test(`GUI-compatible detached update-restart forwards ${scenario} before restarting`, async t => {
     const f = await fixture(t);
     const home = scenario === 'all-with-symlink' ? join(f.root, 'managed-alias') : f.home;
@@ -323,7 +324,7 @@ for (const scenario of ['all', 'all-with-symlink']) {
     await until(async () => (await f.operations()).some(item => item.startsWith('restart:')));
     await stopped;
     const expected = component === 'all'
-      ? ['manager', 'skills:update', 'agents:upgrade:false', 'mobile', 'serena'] : ['xerj'];
+      ? ['manager', 'skills:update', 'agents:upgrade:false', 'mobile', 'serena'] : ['mobile'];
     assert.deepEqual(await f.operations(), [...expected, 'restart:--:--port:4321']);
   });
 }
@@ -335,9 +336,9 @@ test('failed external GUI update leaves the managed relay running and releases t
   t.after(async () => { relay.kill(); await stopped; });
   const state = join(f.home, `run/mobile-${relay.pid}.restart`);
   await writeFile(state, [f.root, '--port', '4321', ''].join('\0'));
-  await f.run(['update-restart'], {
+  await f.run(['update-restart', 'mobile'], {
     GESTALT_MOBILE_PID: String(relay.pid), GESTALT_MOBILE_RESTART_STATE: state,
-    GESTALT_TEST_UPDATE_FAIL: 'serena',
+    GESTALT_TEST_UPDATE_FAIL: 'mobile',
   });
   await until(async () => {
     try { return (await readFile(join(f.home, 'update-restart.log'), 'utf8')).includes('exit 42'); }
@@ -347,7 +348,7 @@ test('failed external GUI update leaves the managed relay running and releases t
     error => error.code === 'ENOENT'));
   assert.equal(relay.exitCode, null);
   assert.equal(relay.signalCode, null);
-  assert.deepEqual(await f.operations(), ['manager', 'skills:update', 'agents:upgrade:false', 'mobile', 'serena']);
+  assert.deepEqual(await f.operations(), ['mobile']);
   assert.equal(await readFile(state, 'utf8'), [f.root, '--port', '4321', ''].join('\0'));
 });
 

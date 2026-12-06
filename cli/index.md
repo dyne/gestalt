@@ -348,6 +348,7 @@ On Linux and macOS, use one component name to limit the update:
 | --- | --- |
 | `all` | Gestalt core plus installed Serena and Playwright; the default |
 | `gestalt` | Manager, Agents, optional skills, Mobile, context-mode, and generated profiles/helpers |
+| `mobile` | Gestalt Mobile package only |
 | `serena` | Latest stable Serena with its private managed uv and Python tooling |
 | `playwright` | Stable managed Playwright MCP package |
 
@@ -370,7 +371,7 @@ When you are already working in a supported Unix session opened through Gestalt 
 gestalt update-restart
 ```
 
-The GUI's **Upgrade** action uses this same all-components update path.
+The Mobile configuration menu's **Upgrade** action runs `gestalt update-restart mobile` to update only the Mobile package.
 The command schedules the update outside the current Codex process. Mobile
 continues running if any update step fails. After a successful update it shuts
 down gracefully, closes its Codex children, and restarts with the same working

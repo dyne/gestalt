@@ -1940,14 +1940,15 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const help = `Usage: gestalt clean [--cwd ROOT] [--dry-run | --apply]
-                     [--older-than DAYS] [--aggressive] [--workspace-only]
+                     [--older-than DAYS] [--aggressive] [--workspace-only] [--data-dir DIR]
 
 Preview old temporary data on Linux. Use --apply to delete the listed candidates.
 --cwd defaults to ~/gestalt. The scan includes workspace temporary directories
 and recognized Gestalt leftovers in /tmp and /var/tmp.
 --aggressive lowers the default age from 7 days to 1 day and includes private
 mktemp-style directories in system temp. --older-than overrides either age.
---workspace-only skips system temp. Managed session scratch is retained.
+--workspace-only skips system temp. Mobile checks forgotten session scratch
+separately. Use --data-dir for a relay using a custom state directory.
 When supported by the installed Gestalt Mobile, preview or compact the relay
 database for --cwd as part of the same run.
 `;
@@ -1965,10 +1966,11 @@ function parse(args) {
   const options = { workspace: path.join(process.env.HOME, 'gestalt') };
   for (let i = 0; i < args.length; i++) {
     const [option, ...rest] = args[i].split('=');
-    if (['--cwd', '--older-than'].includes(option)) {
+    if (['--cwd', '--older-than', '--data-dir'].includes(option)) {
       const value = rest.length ? rest.join('=') : args[++i];
       if (!value || value.startsWith('--')) throw Error(`${option} requires a value`);
       if (option === '--cwd') options.workspace = path.resolve(value);
+      else if (option === '--data-dir') options.dataDir = path.resolve(value);
       else if (/^[1-9]\d{0,3}$/.test(value)) options.days = Number(value);
       else throw Error('--older-than requires a whole number from 1 to 9999');
     } else if (['--apply', '--dry-run', '--aggressive', '--workspace-only'].includes(args[i])) {
@@ -2059,6 +2061,7 @@ function clean(options) {
     failures++;
   };
   const candidates = new Map();
+  const sessionWorkspaces = new Set();
   function collect(file, device, repo) {
     if (!contains(file, workspace) && !protectedRoots.some(root => contains(root, file) || contains(file, root))) {
       candidates.set(file, { device, repo });
@@ -2080,7 +2083,10 @@ function clean(options) {
         if (tempRoots.has(name) && entry.isDirectory()) {
           const info = fs.lstatSync(file);
           if (!info.isDirectory() || info.uid !== uid || info.dev !== device) continue;
-          for (const child of fs.readdirSync(file)) if (!reserved(child)) collect(path.join(file, child), device, repo);
+          for (const child of fs.readdirSync(file)) {
+            if (name === 'tmp' && child === 'sessions') sessionWorkspaces.add(dir);
+            else if (!reserved(child)) collect(path.join(file, child), device, repo);
+          }
         } else if (gestaltTemp.test(name) || legacyTemp.test(name)) {
           collect(file, device, repo);
         } else if (!repo && !name.startsWith('.') && entry.isDirectory()) {
@@ -2180,8 +2186,31 @@ function clean(options) {
       console.log(`${apply ? 'Removed' : 'Would remove'} ${size} B ${JSON.stringify(file)}`);
     } catch (error) { if (!missing(error)) failed(file, error); }
   }
-  console.log(`${apply ? 'Cleaned' : 'Dry run'}: ${count} item(s), ${(total / 1048576).toFixed(2)} MiB estimated.`);
+  const scope = sessionWorkspaces.size ? 'Ordinary temporary files. ' : '';
+  console.log(`${scope}${apply ? 'Cleaned' : 'Dry run'}: ${count} item(s), ${(total / 1048576).toFixed(2)} MiB estimated.`);
   if (!apply && count) console.log('Use --apply to remove these candidates.');
+  const inspector = path.join(protectedRoots[0], 'mobile/node_modules/gestalt-mobile/dist/server/server/cli/clean-forgotten-scratch.js');
+  for (const dir of sessionWorkspaces) {
+    const container = path.join(dir, 'tmp', 'sessions');
+    const info = fs.lstatSync(container, { throwIfNoEntry: false });
+    if (!info || !info.isDirectory()) continue;
+    if (fs.realpathSync(container) !== container || mounts.has(container) || info.uid !== uid) {
+      failed(container, Error('session container is linked, mounted or foreign'));
+      continue;
+    }
+    if (!fs.readdirSync(container).some(name => /^(?:\.cleanup-)?mobile-[a-f0-9]{64}(?:$|-)/.test(name))) continue;
+    const usage = spawnSync('du', ['-sx', '--block-size=1', '--', container], { encoding: 'utf8' });
+    const bytes = usage.stdout?.match(/^(\d+)\s/);
+    if (usage.status === 0 && bytes) console.log(`Workspace session storage: ${bytes[1]} B ${JSON.stringify(container)}`);
+    if (!fs.existsSync(inspector)) {
+      failed(container, Error('managed sessions not checked; update Gestalt Mobile'));
+      continue;
+    }
+    const args = [fs.realpathSync(inspector), dir, apply ? 'apply' : 'preview'];
+    if (options.dataDir) args.push(options.dataDir);
+    const result = spawnSync(process.execPath, args, { stdio: 'inherit' });
+    if (result.status !== 0) failed(container, Error('Mobile session cleanup incomplete'));
+  }
   return failures ? 1 : 0;
 }
 
@@ -2193,6 +2222,7 @@ function compactRelay(mobileBin, options) {
     return 0;
   }
   const args = ['state', 'compact', '--cwd', options.workspace];
+  if (options.dataDir) args.push('--data-dir', options.dataDir);
   if (options['--apply']) args.push('--apply');
   const result = spawnSync(mobileBin, args, { stdio: ['ignore', 'inherit', 'inherit'] });
   if (result.status === null) console.error('Relay database: compaction command did not finish.');

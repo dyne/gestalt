@@ -34,6 +34,22 @@ function scratch(dir, days) {
   return file;
 }
 
+test('clean delegates managed owner inspection and removal to the installed Mobile helper', linux, t => {
+  const { home, workspace, run } = fixture(t);
+  const mobile = join(home, 'managed/mobile/node_modules/gestalt-mobile/dist/server/server/cli');
+  mkdirSync(mobile, { recursive: true });
+  writeFileSync(join(mobile, 'clean-forgotten-scratch.js'), 'console.log(JSON.stringify(process.argv.slice(2)))');
+  const project = join(workspace, 'project');
+  scratch(join(project, 'tmp', 'sessions', 'mobile-' + 'a'.repeat(64)));
+  const data = join(home, 'custom state');
+  for (const [option, mode] of [['--dry-run', 'preview'], ['--apply', 'apply']]) {
+    const result = run('--workspace-only', option, '--data-dir', data);
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(result.stdout.includes(JSON.stringify([project, mode, data])));
+    assert.match(result.stdout, /Workspace session storage: [1-9]\d* B/);
+  }
+});
+
 test('clean previews from ~/gestalt and only applies eligible candidates', linux, t => {
   const { home, workspace, run } = fixture(t);
   const repo = join(workspace, 'another workspace', 'repo');

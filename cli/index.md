@@ -441,6 +441,14 @@ candidate. Cleanup protects tracked files, Git checkouts inside temporary trees,
 mounted filesystems, managed session scratch, and paths held by visible running
 processes. Close applications using the temporary data before applying the cleanup.
 
+Mobile session folders have a separate cleanup path. With a matching Mobile installation,
+`gestalt clean` checks the saved roster and completed Forget records for owners under
+`tmp/sessions`. Use `--data-dir DIR` to include a custom relay database.
+The preview identifies forgotten owners. `--apply` uses Mobile's filesystem cleaner,
+which rechecks session protection, leases and ownership during removal. A newer session
+in the same workspace retains its own folder. The age threshold and byte estimate
+above apply to ordinary temporary files.
+
 ## Inspect retained scratch state
 
 Start with `gestalt scratch --help`. Use the read-only command matching the

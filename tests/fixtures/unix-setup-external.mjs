@@ -30,7 +30,7 @@ function registeredSource() {
 function marketplace() {
   assert.equal(args.length, 4);
   const source = realpathSync(UNIX_SETUP_AGENTS);
-  assert.ok(args[2] === 'add' ? [source, 'dyne/gestalt-agents'].includes(args[3]) : args[3] === name);
+  assert.equal(args[3], args[2] === 'add' ? source : name);
   if (!registeredSource()) {
     const actual = ['plugin', 'marketplace', 'add', source];
     log({ event: 'local-marketplace-add', incoming: args, actual });

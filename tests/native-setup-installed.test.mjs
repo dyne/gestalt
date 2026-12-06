@@ -180,7 +180,7 @@ async function unixInstalledFixture(t, lane) {
   await writeFile(npmrc, '');
   const environment = { ...tools, PATH: [bin, path.dirname(process.execPath), tools.PATH].join(path.delimiter),
     HOME: home, USERPROFILE: home, CODEX_HOME: codex, GESTALT_HOME: gestalt, TMPDIR: temp,
-    CONTEXT_MODE_PACKAGE_MANAGER: 'npm', GESTALT_SKILLS_SOURCE: fixture.collection,
+    CONTEXT_MODE_PACKAGE_MANAGER: 'npm', GESTALT_SKILLS_SOURCE: fixture.collection, GESTALT_MARKETPLACE: localAgents,
     npm_config_cache: path.join(base, 'npm-cache'), npm_config_userconfig: npmrc, npm_config_globalconfig: '/dev/null',
     npm_config_ignore_scripts: 'true', npm_config_install_links: 'true', npm_config_update_notifier: 'false',
     UNIX_SETUP_CODEX: actualCodex, UNIX_SETUP_NPM: actualNpm, UNIX_SETUP_AGENTS: localAgents,

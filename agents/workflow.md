@@ -54,13 +54,13 @@ positional identity and remains visible with its lifecycle state.
 
 ## Model-policy capability
 
-A version 1 model-policy plan declares its version and explicit model, reasoning
-effort, rationale, fallback IDs, and escalation trigger on each L1. The owning
-Agents helper validates that schema; legacy plans remain legacy and are not
-silently migrated. The v1 model pool is `gpt-6-luna`, `gpt-6-sol`, and
-`gpt-6.1-sol`, with medium effort as the authoring default. Higher effort requires
-recorded correctness or reasoning evidence and a return-to-medium condition.
-Schema acceptance does not establish runtime model availability.
+For each L1, the plan author records a model class, reasoning effort, rationale,
+allowed fallbacks and an escalation trigger. Choose `luna` for mechanical edits,
+`terra` for visual work, `sol` for general implementation and `astra` for
+difficult design choices. Use medium effort as a starting point. At launch,
+the supervisor resolves the chosen class to the latest numeric release in the
+owning runtime catalog and checks that it supports the requested effort.
+Existing plans with explicit release IDs keep those selections.
 
 Mobile retains this policy and diagnoses configured settings. The manager's
 [capability check](../reference/supervision-capabilities.md#l1-model-policy-agreement)

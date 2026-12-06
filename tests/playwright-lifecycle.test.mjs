@@ -24,7 +24,13 @@ const a=process.argv.slice(2),root=process.cwd();
 fs.appendFileSync(log,JSON.stringify({args:a,env:process.env,cwd:root})+'\\n');
 if(fs.existsSync(path.join(base,'fail')))process.exit(22);
 if(fs.existsSync(path.join(base,'delay')))Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,1500);
-if(a[0]==='view'){const version=fs.existsSync(path.join(base,'updated'))?'0.0.84':'0.0.83';console.log(JSON.stringify({version,dist:{integrity:sri}}));process.exit();}
+if(a[0]==='view'){
+  if(JSON.stringify(a.slice(2))!==JSON.stringify(['version','dist.integrity','--json']))process.exit(2);
+  const version=fs.existsSync(path.join(base,'updated'))?'0.0.84':'0.0.83';
+  const override=path.join(base,'metadata.json');
+  console.log(fs.existsSync(override)?fs.readFileSync(override,'utf8'):JSON.stringify({version,'dist.integrity':sri}));
+  process.exit();
+}
 const d=JSON.parse(fs.readFileSync('package.json')),version=d.dependencies['@playwright/mcp'];
 if(a.includes('--package-lock-only')){fs.writeFileSync('package-lock.json',JSON.stringify({packages:{'node_modules/@playwright/mcp':{version,integrity:fs.existsSync(path.join(base,'bad-integrity'))?'bad':sri,resolved:'https://registry.npmjs.org/@playwright/mcp/-/mcp-'+version+'.tgz'}}}));process.exit();}
 const target=path.join(root,'node_modules/@playwright/mcp');fs.mkdirSync(target,{recursive:true});
@@ -73,6 +79,21 @@ test('pinned and latest updates reuse the active package, real upgrades preserve
   assert.equal(entries.length,7);
   for(const e of entries){assert.equal(e.env.PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD,'1');assert.equal(e.env.npm_config_ignore_scripts,'true');assert.equal(e.env.npm_config_engine_strict,'true');assert.equal(e.env.npm_config_registry,'https://registry.npmjs.org/');assert.equal(e.env.PLAYWRIGHT_MCP_PORT,undefined);assert.equal(e.env.NODE_OPTIONS,undefined);}
   for(const version of ['latest','../1.0.0','1.0.0-beta','--help'])assert.equal(f.run(['update',version]).status,1);
+});
+test('npm 12 singleton metadata supports install and latest update, ambiguous metadata preserves the active release',async t=>{
+  const f=await fixture(t);
+  const metadata=join(f.base,'metadata.json');
+  const release=version=>({version,'dist.integrity':sri});
+  await writeFile(metadata,JSON.stringify([release('0.0.83')]));
+  const install=f.run(['install']);assert.equal(install.status,0,install.stderr);
+  await writeFile(metadata,JSON.stringify([release('0.0.84')]));
+  const update=f.run(['update']);assert.equal(update.status,0,update.stderr);
+  const active=await f.active();assert.equal(active.version,'0.0.84');
+  for(const invalid of [[],[release('0.0.84'),release('0.0.85')],[{version:'0.0.85'}]]){
+    await writeFile(metadata,JSON.stringify(invalid));
+    const failed=f.run(['update']);assert.equal(failed.status,1);assert.match(failed.stderr,/invalid stable release metadata/);
+    assert.deepEqual(await f.active(),active);
+  }
 });
 test('a pinned update repairs missing dependencies even when the descriptor still validates',async t=>{
   const f=await fixture(t);assert.equal(f.run(['install']).status,0);const before=await f.active();

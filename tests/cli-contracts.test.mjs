@@ -36,6 +36,7 @@ test('real standalone and npm wrappers preserve read-only help/version/error con
     assert.equal(help.status, 0, help.stderr);
     assert.equal(help.stderr, '');
     assert.match(help.stdout, /^Usage: gestalt/);
+    assert.match(help.stdout, /^  clean \[--cwd ROOT\]/m);
     for (const alias of ['help', '--help', '-h']) assert.equal(run([alias]).stdout, help.stdout);
     for (const alias of ['version', '--version', '-V']) {
       const result = run([alias]);
@@ -59,5 +60,15 @@ test('real standalone and npm wrappers preserve read-only help/version/error con
     const path = run(['path', 'codex-home']);
     assert.equal(path.status, 0, path.stderr);
     assert.equal(path.stdout, `${codexHome}\n`);
+    const cleanupHelp = run(['clean', '--help']);
+    assert.equal(cleanupHelp.status, 0, cleanupHelp.stderr);
+    assert.match(cleanupHelp.stdout, /^Usage: gestalt clean/);
+    if (process.platform === 'linux') {
+      const workspace = await mkdtemp('/tmp/gestalt-clean-contract-');
+      t.after(() => rm(workspace, { recursive: true, force: true }));
+      const cleanup = run(['clean', '--cwd', workspace, '--workspace-only']);
+      assert.equal(cleanup.status, 0, cleanup.stderr);
+      assert.match(cleanup.stdout, /^Dry run: 0 item/);
+    }
   }
 });

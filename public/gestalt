@@ -875,7 +875,7 @@ Update components (also accepted as --component COMPONENT):
 Optional components absent from this installation are skipped by 'all'.
 Selecting serena or playwright explicitly installs or updates that component only.
 --extra-skills applies only to all or gestalt; it adds curated third-party skills.
-Node, npm, Codex, Kimi, and system language servers are externally maintained.
+Node, npm, Codex, and system language servers are externally maintained.
 
 Environment:
   CODEX_HOME                 Isolated Codex home (default: ~/.codex-gestalt).
@@ -5680,9 +5680,6 @@ command_version() {
   print_check 'Gestalt Skills' "$value"
   if command -v codex >/dev/null 2>&1; then
     value=$(codex --version 2>/dev/null) && print_check 'Codex CLI' "$value"
-  fi
-  if command -v kimi >/dev/null 2>&1; then
-    value=$(kimi --version 2>/dev/null) && print_check 'Kimi CLI' "$value"
   fi
   value=$(serena_versions serena 2>/dev/null || true)
   print_check 'Serena' "${value:-NOT INSTALLED (optional)}"

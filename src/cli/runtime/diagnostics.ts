@@ -164,9 +164,8 @@ export async function version(context: DiagnosticContext, metadata: Pick<CliMeta
   }
   const skillsContext = new SetupContext(context.invocation, context.streams, context.paths, metadata.version);
   await manageSkills(skillsContext, 'status', 'version');
-  for (const [name, label] of [['codex', 'Codex CLI'], ['kimi', 'Kimi CLI']] as const) {
-    const value = await context.executableVersion(name); if (value !== null) await context.print(label, value);
-  }
+  const codexVersion = await context.executableVersion('codex');
+  if (codexVersion !== null) await context.print('Codex CLI', codexVersion);
   if (process.platform === 'win32') {
     for (const label of ['Serena', 'Playwright', 'Playwright readiness', 'Gestalt Mobile']) await context.print(label, 'DEFERRED (native optional feature)');
     for (const label of ['uv (Serena)', 'Python (Serena)']) await context.print(label, 'NOT REQUIRED (native Serena deferred)');

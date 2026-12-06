@@ -1620,13 +1620,14 @@ function browser(explicit) {
   if (explicit && (!path.isAbsolute(explicit) || /[\x00-\x1f\x7f]/.test(explicit))) return {ready:false,reason:'invalid-executable'};
   const paths = explicit ? [explicit] : process.platform === 'darwin' ?
     ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium'] :
-    ['/opt/google/chrome/chrome','/usr/bin/google-chrome-stable','/usr/bin/google-chrome','/usr/bin/chromium','/usr/bin/chromium-browser'];
+    ['/opt/google/chrome/chrome','/usr/bin/google-chrome-stable','/usr/bin/google-chrome','/usr/bin/chromium','/usr/bin/chromium-browser','/snap/bin/chromium'];
   for (const p of paths) {
     try {
       fs.accessSync(p, fs.constants.X_OK);
       const r = spawnSync(p,['--version'],{encoding:'utf8',timeout:3000,maxBuffer:8192});
       const match = r.stdout?.trim().match(/^(?:Google Chrome(?: for Testing)?|Chromium) (\d+)\.([\d.]+)(?:\s.*)?$/);
-      if (r.status === 0 && match && Number(match[1]) >= 120) return {ready:true,executable:fs.realpathSync(p),version:match[1]+'.'+match[2]};
+      // Snap chooses the application by the invoked symlink name. Launch the path we probed.
+      if (r.status === 0 && match && Number(match[1]) >= 120) return {ready:true,executable:p,version:match[1]+'.'+match[2]};
       if (explicit) return {ready:false,reason:'incompatible-chrome'};
     } catch {}
   }
@@ -1816,6 +1817,7 @@ async function install(version, prune) {
       }
     }
     console.log(output?JSON.stringify(result):'Playwright package: '+(pkg.version || pkg.reason)+'\nChrome: '+(chrome.version || chrome.reason)+'\nNode: '+(node?'ready':'requires >=20'));
+    if (!pkg.ready) console.error('gestalt: managed Playwright package missing or invalid. Run gestalt playwright install, then rerun doctor.');
     if(!result.ready)process.exitCode=1;return;
   }
   if(action==='mcp') {
@@ -1855,7 +1857,7 @@ playwright_chrome_binary() {
       return 0
     fi
   done
-  for chrome in '/opt/google/chrome/chrome' '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' '/Applications/Chromium.app/Contents/MacOS/Chromium'; do
+  for chrome in '/opt/google/chrome/chrome' '/snap/bin/chromium' '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' '/Applications/Chromium.app/Contents/MacOS/Chromium'; do
     if [[ -x $chrome ]]; then printf '%s\n' "$chrome"; return 0; fi
   done
   return 1

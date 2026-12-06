@@ -85,6 +85,12 @@ without reinstalling an already validated MCP package. Other operating systems
 and architectures require a separately installed browser. `update`, `doctor`,
 MCP startup and browser sessions never install Chrome.
 
+On Linux, Gestalt also checks the Chromium snap launcher at
+`/snap/bin/chromium`. If doctor reports `chrome.ready: true` and
+`package-absent-or-invalid`, run `gestalt playwright install` to repair the
+managed MCP package. Then run `gestalt playwright doctor --json --launch` to
+test a browser launch.
+
 For native Codex profile-v2, create `~/.codex-gestalt/browser.config.toml`
 (or `$CODEX_HOME/browser.config.toml` when using another Gestalt Codex home):
 

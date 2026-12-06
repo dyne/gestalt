@@ -131,3 +131,29 @@ test('system preview selects Gestalt leftovers and aggressive mode adds private 
   assert.ok(!aggressive.stdout.includes(unrelated));
   for (const dir of dirs) assert.ok(existsSync(dir));
 });
+
+test('clean previews or applies relay database compaction for the selected workspace', linux, t => {
+  const { home, workspace, run } = fixture(t);
+  const binDir = join(home, 'managed', 'mobile', 'node_modules', '.bin');
+  mkdirSync(binDir, { recursive: true });
+  const mobile = join(binDir, 'gestalt-mobile');
+  writeFileSync(mobile, `#!/usr/bin/env node
+if (process.argv[2] === '--help') console.log('Usage: gestalt-mobile state compact');
+else console.log(JSON.stringify(process.argv.slice(2)));
+`, { mode: 0o755 });
+  const otherWorkspace = join(home, 'other workspace');
+  mkdirSync(otherWorkspace);
+
+  const preview = run('--workspace-only');
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.ok(preview.stdout.includes(JSON.stringify(['state', 'compact', '--cwd', workspace])));
+
+  const applied = run('--workspace-only', '--apply', '--cwd', otherWorkspace);
+  assert.equal(applied.status, 0, applied.stderr);
+  assert.ok(applied.stdout.includes(JSON.stringify(['state', 'compact', '--cwd', otherWorkspace, '--apply'])));
+
+  writeFileSync(mobile, '#!/bin/sh\necho "Usage: gestalt-mobile [options]"\n');
+  const oldMobile = run('--workspace-only', '--apply');
+  assert.equal(oldMobile.status, 0, oldMobile.stderr);
+  assert.match(oldMobile.stderr, /update Gestalt Mobile/);
+});

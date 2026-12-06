@@ -428,6 +428,12 @@ directories and for legacy temporary names. The system scan covers recognized
 Gestalt leftovers in `/tmp` and `/var/tmp`. `--workspace-only` limits the scan
 to the selected workspace.
 
+When the installed Gestalt Mobile supports database compaction, the same run
+reports unused space in the relay database for `--cwd`. With `--apply`, it
+compacts the database after the temporary directory scan. The database keeps its
+session records. For a Mobile instance started with a custom `--data-dir`, run
+`gestalt-mobile state compact --data-dir <path> --apply` with that data directory.
+
 The minimum age is seven days. `--aggressive` reduces it to one day and includes
 private `tmp.*` and `tmp-*` directories in system temp. `--older-than DAYS`
 overrides the age. Recent activity anywhere inside a candidate keeps the whole

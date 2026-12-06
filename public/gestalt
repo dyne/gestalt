@@ -1934,7 +1934,7 @@ NODE
 # The standalone manager is distributed as a single file.
 command_clean() {
   require_command node
-  exec node --input-type=commonjs - "$@" <<'NODE'
+  exec node --input-type=commonjs - "$mobile_bin" "$@" <<'NODE'
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
@@ -1948,6 +1948,8 @@ and recognized Gestalt leftovers in /tmp and /var/tmp.
 --aggressive lowers the default age from 7 days to 1 day and includes private
 mktemp-style directories in system temp. --older-than overrides either age.
 --workspace-only skips system temp. Managed session scratch is retained.
+When supported by the installed Gestalt Mobile, preview or compact the relay
+database for --cwd as part of the same run.
 `;
 const day = 86400000;
 const tempRoots = new Set(['tmp', 'temp', '.tmp', '.temp']);
@@ -2183,13 +2185,29 @@ function clean(options) {
   return failures ? 1 : 0;
 }
 
+function compactRelay(mobileBin, options) {
+  if (!fs.existsSync(mobileBin)) return 0;
+  const helpResult = spawnSync(mobileBin, ['--help'], { encoding: 'utf8', timeout: 5000 });
+  if (helpResult.status !== 0 || !helpResult.stdout.includes('gestalt-mobile state compact')) {
+    console.error('Relay database: update Gestalt Mobile to enable compaction.');
+    return 0;
+  }
+  const args = ['state', 'compact', '--cwd', options.workspace];
+  if (options['--apply']) args.push('--apply');
+  const result = spawnSync(mobileBin, args, { stdio: ['ignore', 'inherit', 'inherit'] });
+  if (result.status === null) console.error('Relay database: compaction command did not finish.');
+  return result.status ?? 1;
+}
+
 try {
-  const args = process.argv.slice(2);
+  const [mobileBin, ...args] = process.argv.slice(2);
   if (args.length === 1 && ['--help', '-h', 'help'].includes(args[0])) process.stdout.write(help);
   else {
     const options = parse(args);
     if (process.platform !== 'linux') throw Error('clean requires Linux process and mount information');
-    process.exitCode = clean(options);
+    const tmpStatus = clean(options);
+    const relayStatus = compactRelay(mobileBin, options);
+    process.exitCode = tmpStatus || relayStatus;
   }
 } catch (error) {
   console.error(`gestalt: ${error.message}`);

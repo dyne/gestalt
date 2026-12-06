@@ -28,8 +28,10 @@ async function fixture(mode, args = []) {
     await writeFile(serenaPath, '---\nname: serena\ndescription: fixture\n---\nSemantic project work.\n');
     if (mode !== 'serena-absent') {
       await mkdir(join(root, 'serena'));
+      const executable = join(root, 'serena/tool');
+      await writeFile(executable, '#!/bin/sh\ntouch "$FIXTURE_ROOT/unexpected-probe"\nexit 1\n', { mode: 0o755 });
       await writeFile(join(root, 'serena/active.json'), JSON.stringify({ schemaVersion: 1, contractVersion: 1, version: '1.7.0',
-        executable: process.execPath, python: process.execPath, uv: process.execPath,
+        executable, python: executable, uv: executable,
         tools: ['get_symbols_overview','find_symbol','initial_instructions','replace_symbol_body'].map(name =>
           ({ name, inputSchema: { type: 'object' } })) }));
     }
@@ -205,6 +207,7 @@ for (const mode of ['serena-healthy', 'serena-absent', 'serena-excluded', 'seren
     try {
       assert.equal(result.code, 0, result.stderr);
       assert.equal(result.launches.length, mode === 'serena-connection-failure' ? 2 : 1);
+      await assert.rejects(readFile(join(result.root, 'unexpected-probe')), { code: 'ENOENT' });
       const launch = result.launches.at(-1), ready = mode === 'serena-healthy';
       const config = launch.find(arg => arg.startsWith('mcp_servers.gestalt-serena='));
       assert.ok(config.includes(`"enabled"=${ready}`), config);

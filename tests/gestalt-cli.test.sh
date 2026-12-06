@@ -427,11 +427,13 @@ NODE
 mkdir -p -- "$GESTALT_HOME/serena/python-runtime"
 cat > "$GESTALT_HOME/serena/python" <<'SERENA_PYTHON'
 #!/usr/bin/env bash
-printf '{"serena":"1.7.0","python":"3.13.9"}\n'
+touch "$GESTALT_HOME/serena/unexpected-probe"
+exit 1
 SERENA_PYTHON
 cat > "$GESTALT_HOME/serena/uv" <<'SERENA_UV'
 #!/usr/bin/env bash
-printf 'uv 0.12.23\n'
+touch "$GESTALT_HOME/serena/unexpected-probe"
+exit 1
 SERENA_UV
 chmod +x "$GESTALT_HOME/serena/python" "$GESTALT_HOME/serena/uv"
 "$real_node" -e '
@@ -441,7 +443,8 @@ fs.writeFileSync(root+"/active.json",JSON.stringify({schemaVersion:1,contractVer
  tools:["get_symbols_overview","find_symbol","replace_symbol_body"].map(name=>({name,inputSchema:{type:"object"}}))}));
 ' "$GESTALT_HOME/serena"
 bash "$repo_root/public/gestalt" mobile -- --cwd "$test_home/workspace"
-grep -F '|GESTALT_SERENA_VERSION=1.7.0|GESTALT_UV_VERSION=0.12.23|GESTALT_SERENA_PYTHON_VERSION=3.13.9' "$command_log" >/dev/null
+grep -F '|GESTALT_SERENA_VERSION=1.7.0|' "$command_log" >/dev/null
+[[ ! -e $GESTALT_HOME/serena/unexpected-probe ]]
 rm -rf -- "$GESTALT_HOME/serena"
 
 mobile_restart_state=$(find "$GESTALT_HOME/run" -maxdepth 1 -type f -name 'mobile-*.restart' -print -quit)

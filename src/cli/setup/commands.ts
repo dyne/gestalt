@@ -1,5 +1,5 @@
 import path from 'node:path';
-import type { CommandHandler, OwnedProcessPort } from '../contracts.ts';
+import { updateComponents, type CommandHandler, type OwnedProcessPort } from '../contracts.ts';
 import type { CliMetadata, CommandHandlers } from '../dispatch.ts';
 import { setupAgents } from './agents.ts';
 import { CommandFailure, optionalStat, setupPaths, SetupContext } from './context.ts';
@@ -11,7 +11,7 @@ import { scratchEnvironment } from './scratch-context.mjs';
 import { manageSkills } from '../runtime/skills-owner.mjs';
 import { DiagnosticContext, doctor, version } from '../runtime/diagnostics.ts';
 
-export type UpdateComponent = 'all' | 'gestalt' | 'serena' | 'playwright';
+export type UpdateComponent = typeof updateComponents[number];
 export interface UpdateOptions { readonly component: UpdateComponent; readonly extra: boolean; readonly help: boolean }
 const retirement = 'Xerj has been retired; run gestalt update to migrate managed configuration. User data is retained.';
 export function parseUpdateOptions(argv: readonly string[]): UpdateOptions {
@@ -22,16 +22,16 @@ export function parseUpdateOptions(argv: readonly string[]): UpdateOptions {
     if (token === '--extra-skills') { extra = true; continue; }
     if (token === '--help' || token === '-h') return { component: component as UpdateComponent, extra, help: true };
     if (token === '--component') {
-      if (!argv[index + 1]) throw new Error('--component requires all, gestalt, serena, or playwright');
+      if (!argv[index + 1]) throw new Error('--component requires all, gestalt, mobile, serena, or playwright');
       if (selected) throw new Error('select only one update component');
       component = argv[++index]!; selected = true;
-    } else if (['all', 'gestalt', 'serena', 'playwright'].includes(token)) {
+    } else if (updateComponents.some(name => name === token)) {
       if (selected) throw new Error('select only one update component');
       component = token; selected = true;
     } else throw new Error(`unknown update option or component: ${token} (run 'gestalt update --help')`);
   }
   if (component === 'xerj') throw new Error(retirement);
-  if (!['all', 'gestalt', 'serena', 'playwright'].includes(component)) throw new Error(`unknown update component: ${component} (choose all, gestalt, serena, or playwright)`);
+  if (!updateComponents.some(name => name === component)) throw new Error(`unknown update component: ${component} (choose all, gestalt, mobile, serena, or playwright)`);
   if (extra && !['all', 'gestalt'].includes(component)) throw new Error('--extra-skills requires the all or gestalt update component');
   return { component: component as UpdateComponent, extra, help: false };
 }
@@ -121,6 +121,12 @@ export async function runInstall(context: SetupContext, extra: boolean, operatio
 export async function runUpdate(context: SetupContext, options: UpdateOptions, originalArgv: readonly string[],
   resumed: boolean, operations: SetupOperations = defaults, platform: NodeJS.Platform = process.platform): Promise<boolean> {
   requireSelection(options.component, platform);
+  if (options.component === 'mobile') {
+    await operations.mobile(context);
+    await context.log('update complete (mobile)');
+    context.check();
+    return false;
+  }
   if (options.component === 'all' || options.component === 'gestalt') {
     if (await operations.manager(context, originalArgv, resumed)) return true;
     await context.prepareHomes();

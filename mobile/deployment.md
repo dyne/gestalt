@@ -69,7 +69,7 @@ Stop every Gestalt Mobile relay on the hosting account. Run the reset locally
 with the new origin.
 
 ```sh
-npx gestalt mobile reset-passkeys --public-origin https://new-relay.example.org --confirm
+gestalt mobile reset-passkeys --public-origin https://new-relay.example.org --confirm
 ```
 
 This revokes the account's existing Mobile passkeys and browser sessions.

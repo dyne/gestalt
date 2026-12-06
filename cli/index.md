@@ -319,14 +319,25 @@ writes. Use `gestalt agents update` for only Agents and context-mode, or use the
 skills commands for collection-only maintenance. Start a new Codex session
 after updating so it discovers the new skill and runtime state.
 
+On Linux and macOS, a fresh default install records the full Git commit of the
+latest stable Gestalt Agents release in Codex's marketplace configuration.
+Codex can still check the marketplace in the background. Those checks use
+the recorded commit even after a merge or a new release. Running
+`gestalt agents install` again keeps that commit. For an older installation
+with a floating marketplace and an existing checkout, it records the commit
+already on disk. To move to a newer release, run `gestalt agents update` or
+a manager update that includes Agents. Explicit marketplace refs and custom
+sources keep their configured behavior. Native Windows uses the manager's
+tested Agents commit.
+
 On Linux and macOS, the update upgrades `dyne/gestalt-agents`, reruns its required setup script, verifies
 the context-mode runtime and complete `$gestalt:*` app-server skill catalog,
 updates the stable `$CODEX_HOME/bin/org-plan` helper, and installs
 `gestalt-mobile@latest` under the Gestalt home. It also validates and refreshes
 the independent optional collection under `$CODEX_HOME/gestalt-skills`, regardless
 of `--extra-skills`. A collection failure makes the update fail; update-restart
-then keeps Mobile running. Start a new session after the
-update because running sessions retain their startup catalog. By default it also
+then keeps Mobile running. Finish active plans before an explicit Agents update,
+which replaces shared files. Start a new session to load the updated catalog. By default it also
 updates installed Serena and Playwright through their managed release installers.
 Optional components that are not installed are reported as skipped.
 

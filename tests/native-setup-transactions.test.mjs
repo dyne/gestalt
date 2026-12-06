@@ -72,7 +72,7 @@ async function command(bin, name, body) {
   }
 }
 
-async function fixture(t, config = custom, { freshHomes = false, publicUnix = false } = {}) {
+async function fixture(t, config = custom, { freshHomes = false, publicUnix = false, freshMarketplace = false } = {}) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), 'native setup ü & ')));
   let retained = false;
   t.after(() => retained ? undefined : rm(root, { recursive: true, force: true }));
@@ -118,6 +118,11 @@ const args=process.argv.slice(2),index=args.indexOf('--prefix');
 if(process.env.FIXTURE_PUBLIC_UNIX==='1')fs.appendFileSync(process.env.FIXTURE_LOG,JSON.stringify(['npm',...args])+'\\n');
 if(process.env.FIXTURE_MOBILE_FAIL==='1')process.exit(41);
 if(index>=0){const prefix=args[index+1],bin=path.join(prefix,'node_modules/.bin');fs.mkdirSync(bin,{recursive:true,mode:0o700});fs.mkdirSync(path.join(prefix,'node_modules/gestalt-mobile'),{recursive:true,mode:0o700});fs.writeFileSync(path.join(prefix,'node_modules/gestalt-mobile/package.json'),JSON.stringify({name:'gestalt-mobile',version:'0.0.1'}));fs.writeFileSync(path.join(bin,'gestalt-mobile'),'#!/usr/bin/env node\\n',{mode:0o755});}`);
+  if (freshMarketplace) await command(bin, 'git', `import fs from 'node:fs';import path from 'node:path';
+const args=process.argv.slice(2);
+if(args[0]==='ls-remote')console.log((process.env.FIXTURE_RELEASE_REF || 'aaaaaaaabbbbbbbbccccccccddddddddeeeeeeee') + '\\trefs/tags/v2.9.0');
+else if(args[0]==='--git-dir')console.log(fs.readFileSync(path.join(args[1],'fixture-revision'),'utf8'));
+else process.exit(1);`);
   await command(bin, 'codex', `import fs from 'node:fs';import path from 'node:path';
 const args=process.argv.slice(2);fs.appendFileSync(process.env.FIXTURE_LOG,JSON.stringify(['codex',...args])+'\\n');
 if(args[0]==='--version')console.log('codex fixture');
@@ -125,10 +130,26 @@ else if(args[0]==='doctor')console.log('Codex doctor fixture passed');
 else if(args[0]==='plugin'&&args[1]==='marketplace'){
   if(process.env.FIXTURE_FRESH_MARKETPLACE==='1'){
     const cache=path.join(process.env.CODEX_HOME,'.tmp/marketplaces/dyne-gestalt-agents');
-    if(args[2]==='upgrade'){console.error('marketplace is not configured as a Git marketplace');process.exit(7);}
-    if(fs.existsSync(cache)){console.error('marketplace is already added from a different source');process.exit(7);}
-    fs.cpSync(process.env.FIXTURE_AGENTS_SOURCE,cache,{recursive:true});
-    fs.appendFileSync(path.join(process.env.CODEX_HOME,'config.toml'),'\\n[marketplaces.dyne-gestalt-agents]\\nsource_type="git"\\n');
+    const revision = path.join(cache, '.git', 'fixture-revision');
+    const config = path.join(process.env.CODEX_HOME, 'config.toml');
+    if (args[2] === 'upgrade') {
+      if (!fs.existsSync(revision)) {
+        console.error('marketplace is not configured as a Git marketplace');
+        process.exit(7);
+      }
+      const ref = fs.readFileSync(config, 'utf8').match(/^ref\\s*=\\s*"([a-f0-9]{40})"/m)[1];
+      fs.writeFileSync(revision, ref);
+    } else {
+      if (fs.existsSync(cache)) {
+        console.error('marketplace is already added from a different source');
+        process.exit(7);
+      }
+      fs.cpSync(process.env.FIXTURE_AGENTS_SOURCE, cache, { recursive: true });
+      const ref = args[3].split('@')[1];
+      fs.mkdirSync(path.dirname(revision), { recursive: true });
+      fs.writeFileSync(revision, ref);
+      fs.appendFileSync(config, '\\n[marketplaces.dyne-gestalt-agents]\\nsource_type="git"\\nsource="https://github.com/dyne/gestalt-agents.git"\\nref="'+ref+'"\\n');
+    }
   }
   if(process.env.FIXTURE_MARKETPLACE_FAIL==='1'){fs.appendFileSync(process.env.FIXTURE_LOG,JSON.stringify(['phase','marketplace-failure',7])+'\\n');process.exit(7);}
   if(process.env.FIXTURE_PUBLIC_UNIX==='1'){
@@ -166,7 +187,7 @@ await fs.appendFile(process.env.FIXTURE_LOG,JSON.stringify(['phase','owner-compl
     FIXTURE_PUBLIC_UNIX: publicUnix ? '1' : '',
     PATH: [bin, path.dirname(process.execPath), process.env.PATH].join(path.delimiter), PATHEXT: '.CMD;.EXE' };
   if (publicUnix) {
-    env.GESTALT_MARKETPLACE = 'dyne/gestalt-agents';
+    env.GESTALT_MARKETPLACE = 'fixture/local-marketplace';
     env.GESTALT_MARKETPLACE_NAME = 'dyne-gestalt-agents';
   }
   for (const name of Object.keys(env)) if (name.toUpperCase() === 'PATH' && name !== 'PATH') delete env[name];
@@ -186,7 +207,7 @@ await fs.appendFile(process.env.FIXTURE_LOG,JSON.stringify(['phase','owner-compl
     events: async () => (await readFile(log, 'utf8')).trim().split('\n').filter(Boolean).map(line => JSON.parse(line)) };
 }
 for (const orphaned of [false, true]) test(`first update registers an unconfigured marketplace ${orphaned ? 'with a stale cache' : 'on a clean profile'}`, async t => {
-  const f = await fixture(t);
+  const f = await fixture(t, custom, { freshMarketplace: true });
   const cache = path.join(f.codex, '.tmp/marketplaces/dyne-gestalt-agents');
   const stale = path.join(cache, 'stale');
   const environment = { GESTALT_AGENTS_SOURCE: '', GESTALT_MARKETPLACE: '',
@@ -205,10 +226,31 @@ for (const orphaned of [false, true]) test(`first update registers an unconfigur
   assert.equal(result.status, 0, result.stderr);
   const marketplaceCalls = (await f.events()).filter(event => event[0] === 'codex' && event[2] === 'marketplace');
   const { acceptedCommit } = JSON.parse(await readFile(new URL('./fixtures/native-runtime/agents-source.json', import.meta.url)));
-  const source = process.platform === 'win32' ? `dyne/gestalt-agents@${acceptedCommit}` : 'dyne/gestalt-agents';
-  assert.deepEqual(marketplaceCalls, [['codex', 'plugin', 'marketplace', 'add', source]]);
+  const source = process.platform === 'win32' ? `dyne/gestalt-agents@${acceptedCommit}` : 'dyne/gestalt-agents@aaaaaaaabbbbbbbbccccccccddddddddeeeeeeee';
+  assert.deepEqual(marketplaceCalls, [['codex', 'plugin', 'marketplace', 'add', source],
+    ['codex', 'plugin', 'marketplace', 'upgrade', 'dyne-gestalt-agents']]);
   assert.ok((await f.events()).some(event => event[0] === 'setup'));
   assert.equal(await exists(stale), false);
+});
+
+test('native managed pin restores the previous checkout and profile on failed update', { skip: process.platform !== 'linux' }, async t => {
+  const f = await fixture(t, custom, { freshMarketplace: true });
+  const env = { GESTALT_AGENTS_SOURCE: '', FIXTURE_AGENTS_SOURCE: f.ownerRoot, FIXTURE_FRESH_MARKETPLACE: '1' };
+  const initial = await f.run(['agents', 'install'], env);
+  assert.equal(initial.status, 0, initial.stderr);
+  const config = await f.config(), provenance = await f.provenance();
+  const revision = path.join(f.codex, '.tmp/marketplaces/dyne-gestalt-agents/.git/fixture-revision');
+  const previous = await readFile(revision, 'utf8');
+  const update = { ...env, FIXTURE_RELEASE_REF: 'b'.repeat(40) };
+  const failure = await f.run(['agents', 'update'], { ...update, FIXTURE_FAIL: '1' });
+  assert.equal(failure.status, 9, failure.stderr);
+  assert.equal(await f.config(), config);
+  assert.equal(await f.provenance(), provenance);
+  assert.equal(await readFile(revision, 'utf8'), previous);
+  const retry = await f.run(['agents', 'update'], update);
+  assert.equal(retry.status, 0, retry.stderr);
+  assert.equal(await readFile(revision, 'utf8'), update.FIXTURE_RELEASE_REF);
+  assert.equal(JSON.parse(await f.provenance()).managedAgentsRef, update.FIXTURE_RELEASE_REF);
 });
 
 async function until(check, message, timeoutMs = 15_000, operation) {

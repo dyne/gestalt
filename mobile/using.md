@@ -19,8 +19,8 @@ Up/Down move, Home/End jump, and Enter or Space select.
 
 ## Start and reopen sessions
 
-At startup, Mobile asks Codex app-server for available models. New sessions use
-`gpt-5.6-terra` by default unless you choose another discovered model. Durable
+At startup, Mobile asks Codex app-server for available models. New Codex sessions use your saved supervisor model or prefer the latest available
+`sol` release. Each Org Plan L1 carries its own executor choice. Durable
 threads are resumed after a relay restart.
 
 Use **Open** for a released, stopped, or attention-required session. If a Codex

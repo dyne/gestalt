@@ -1744,10 +1744,16 @@ async function install(version, prune) {
   fs.writeFileSync(path.join(stage,'npmrc'),'',{mode:0o600});
   const npmEnv = {...runtimeEnv(),npm_config_cache:path.join(stage,'cache'),npm_config_userconfig:path.join(stage,'npmrc'),npm_config_globalconfig:'/dev/null',npm_config_registry:'https://registry.npmjs.org/',npm_config_engine_strict:'true',npm_config_ignore_scripts:'true',npm_config_update_notifier:'false'};
   const npm = argv => run('npm',argv,{cwd:stage,env:npmEnv});
-  const release = JSON.parse(await npm(['view','@playwright/mcp@'+(version || 'latest'),'--json']));
-  if (!stable.test(release.version) || (version && release.version !== version) || !integrity.test(release.dist?.integrity)) fail('invalid stable release metadata');
+  const metadata = JSON.parse(await npm(['view','@playwright/mcp@'+(version || 'latest'),'version','dist.integrity','--json']));
+  // npm 12 wraps even an exact match in an array. Accept exactly one release.
+  const matches = Array.isArray(metadata) ? metadata : [metadata];
+  const release = matches[0];
+  const expectedIntegrity = release?.['dist.integrity'];
+  if (matches.length !== 1 || typeof release?.version !== 'string' || !stable.test(release.version) ||
+      (version && release.version !== version) || typeof expectedIntegrity !== 'string' || !integrity.test(expectedIntegrity))
+    fail('invalid stable release metadata');
   version=release.version;
-  if (!requestedVersion && await reusePlaywright(version,release.dist.integrity)) {
+  if (!requestedVersion && await reusePlaywright(version,expectedIntegrity)) {
     checkInactiveReleases(prune);
     return;
   }
@@ -1758,7 +1764,7 @@ async function install(version, prune) {
   await npm(['install','--package-lock-only','--ignore-scripts','--no-audit','--no-fund']);
   const packageLock=path.join(stage,'package-lock.json');
   const pinned=json(packageLock,4*1024*1024);
-  if (pinned.packages?.['node_modules/@playwright/mcp']?.integrity !== release.dist.integrity) fail('package integrity mismatch');
+  if (pinned.packages?.['node_modules/@playwright/mcp']?.integrity !== expectedIntegrity) fail('package integrity mismatch');
   for (const [name,p] of Object.entries(pinned.packages || {})) if (name && (!/^https:\/\/registry\.npmjs\.org\//.test(p.resolved || '') || !integrity.test(p.integrity || ''))) fail('unverified dependency source');
   await npm(['ci','--ignore-scripts','--no-audit','--no-fund']);
   const executable=path.join(stage,'node_modules/@playwright/mcp/cli.js');
@@ -1766,7 +1772,7 @@ async function install(version, prune) {
   if(pkg.version!==version) fail('package version mismatch');
   await validatePlaywrightCli(executable);
   const toolSchemas=await catalog(executable),tools=toolSchemas.map(t=>t.name);
-  const descriptor={schemaVersion:1,contractVersion:1,version,integrity:release.dist.integrity,node:'>=20',release:stage,
+  const descriptor={schemaVersion:1,contractVersion:1,version,integrity:expectedIntegrity,node:'>=20',release:stage,
     lockSha256:hash(fs.readFileSync(packageLock)),executableSha256:hash(fs.readFileSync(executable)),tools,toolSchemas};
   fs.rmSync(path.join(stage,'cache'),{recursive:true,force:true});
   const staged=path.join(stage,'active.json');

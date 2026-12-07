@@ -3,6 +3,9 @@
 Install Gestalt in an npm project and run it with `npx`. A global npm install
 is also available, and Linux and macOS users can use the Bash installer.
 
+On Linux and macOS, you can also [install Serena and Playwright](./index.md#install-extras)
+for code navigation and browser automation.
+
 ## Install with npm
 
 Agents-only setup needs Node.js 24 or newer, npm and a compatible Codex CLI in
@@ -205,14 +208,6 @@ default install/update and leaves the previous usable collection and receipt.
 
 See [the collection and transfer rules](../agents/skills.md#optional-dyneorg-collection)
 for source overrides, manifests, portable archives and intentional release updates.
-
-## Retiring older Xerj installations
-
-The former Xerj integration is retired. Ordinary core upgrades remove only
-positively identified manager-owned entries. Unrelated configuration and
-legacy binaries, indexes, sessions, credentials and profiles are preserved.
-The [CLI contract](../docs/native-cli-contract.md) records the retirement
-behavior for older configurations and commands.
 
 ## Install Serena
 

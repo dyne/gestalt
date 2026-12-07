@@ -48,7 +48,7 @@ parse arguments or change the current permissive/strict behavior of handlers.
 | install | `--extra-skills`, help; maintains optional collection, Agents and Mobile. |
 | update, update-restart | Zero/one component (`all`, `gestalt`, `mobile`, `serena`, `playwright`), positional or `--component NAME`; `--extra-skills` only for all/gestalt. Restart requires proven live Mobile ownership. |
 | cli | Strip one leading `--`; preserve remaining Codex argv, native stdin and approvals/selectors. `resume` stays a Codex argument, not a manager command. |
-| mobile | Strip one leading `--`; preserve remaining Mobile argv; reject `--xerj`/`--xerj=...` before setup. |
+| mobile | Strip one leading `--` and preserve remaining Mobile argv. |
 | scratch | help; `inspect`, `recover`, `inspect-tool-leases`, `recover-tool-leases`; `--cwd ROOT --owner ID`; recovery additionally requires matching `--expect TOKEN --confirm-quiescent`. |
 | serena | help; `install`; `update [VERSION] [--prune-offline]`; `version`/`-V`/`--version`; `doctor [--cwd ROOT] [--json]`; `index --cwd ROOT`; `mcp --cwd ROOT`. MCP context/mode/project cannot be overridden. |
 | playwright | help; `install [VERSION]`, `update [VERSION] [--prune-offline]`, `version [--json]`, `doctor [--json] [--launch] [--executable-path PATH]`, `mcp --cwd ROOT`; reject direct `__backend`. Embedded runtime owns detailed validation. |
@@ -56,7 +56,6 @@ parse arguments or change the current permissive/strict behavior of handlers.
 | skills | help; `install`, `update`, `status [--json]`; collection maintenance is separate from profile activation. |
 | skills-export, skills-import | Export optional archive path; import requires archive; preserve profile and archive validation/transaction rules. |
 | doctor | No args or `--cwd EXISTING_ROOT`; request diagnostics explicitly. Successful updates run post-update diagnostics automatically. |
-| xerj | Always exit 1 with retirement/update guidance and retained-data notice; never resolve/install a runtime. `update xerj` and `--component xerj` also fail. |
 
 Internal hooks are compatibility boundaries, not public features:
 `__updated-manager` consumes a one-time leading continuation token before normal

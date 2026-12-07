@@ -89,10 +89,9 @@ behavior.
 ## Setup ownership and provenance
 
 `gestalt install` and `gestalt update` delegate role generation to the Agents
-marketplace setup. The manager forwards its supported `--extra-skills` option;
-model-policy defaults are not a manager setup option. Unknown options fail
-before setup. Plan policy validation remains in Agents, and launch decisions
-remain with the owning runtime package.
+marketplace setup. Agents owns the generated model-policy defaults and validates
+plan policy. Unknown options fail before setup. The runtime package owns launch
+decisions.
 
 Setup serializes writers with `<CODEX_HOME>/.gestalt-setup.lock`. A competing
 installer fails without changing config. After a killed installer, confirm it

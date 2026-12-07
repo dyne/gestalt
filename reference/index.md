@@ -15,9 +15,8 @@ and maintainer detail alongside the curated journey.
 - [Architecture and design record](./upstream/gestalt-mobile-design.md)
 - [npm release operations](./upstream/gestalt-mobile-releasing.md)
 
-These files are copied from the sibling source checkouts when this site is
-updated. Product instructions in the curated pages link back to them where
-deeper details are useful.
+These snapshots come from the sibling source checkouts and are edited for the
+site. The curated pages link to them for implementation and maintainer details.
 
 ## Upstream repositories
 

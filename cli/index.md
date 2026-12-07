@@ -341,8 +341,8 @@ On Linux and macOS, the update upgrades `dyne/gestalt-agents`, reruns its requir
 the context-mode runtime and complete `$gestalt:*` app-server skill catalog,
 updates the stable `$CODEX_HOME/bin/org-plan` helper, and installs
 `gestalt-mobile@latest` under the Gestalt home. It also validates and refreshes
-the independent optional collection under `$CODEX_HOME/gestalt-skills`, regardless
-of `--extra-skills`. A collection failure makes the update fail; update-restart
+the independent optional collection under `$CODEX_HOME/gestalt-skills`.
+A collection failure makes the update fail; update-restart
 then keeps Mobile running. Finish active plans before an explicit Agents update,
 which replaces shared files. Start a new session to load the updated catalog. By default it also
 updates installed Serena and Playwright through their managed release installers.
@@ -356,7 +356,7 @@ For a standalone Unix installer installation, `gestalt update` and
 `gestalt update gestalt` update the manager first.
 When its contents change, the updater replaces itself with the new manager
 process before updating the remaining components. It preserves the selected
-component group and `--extra-skills`, and skips a second manager download.
+component group and skips a second manager download.
 An already-current manager continues directly. Detached `update-restart`
 workers use the same handoff and retain their restart lock until completion.
 
@@ -379,7 +379,7 @@ gestalt update --component playwright
 
 Explicitly selecting `serena` or `playwright` installs that component if absent.
 The `--component NAME` form is equivalent to a positional component name.
-`--extra-skills` is supported only with `all` or `gestalt`. Node, npm, Codex
+Node, npm, Codex
 and system language servers remain managed by their own installers.
 Release validation still applies to managed component updates.
 
@@ -403,12 +403,6 @@ completed component updates are retained and the error is recorded in the log.
 
 The command is intentionally available only to sessions launched by
 `gestalt mobile`; it will not guess at or terminate an unrelated process.
-
-To opt into the curated third-party skill set maintained by Gestalt Agents:
-
-```sh
-gestalt update --extra-skills
-```
 
 For collection-only maintenance, use `gestalt skills install` or
 `gestalt skills update`; these do not reinstall Agents or Mobile.

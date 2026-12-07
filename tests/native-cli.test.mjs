@@ -21,6 +21,11 @@ test('shared metadata rejects absent, duplicate and non-strict version identitie
   assert.throws(() => managerHelp(''), /exactly one manager usage block/);
 });
 
+test('manager help points to the supported skill collection commands', () => {
+  assert.match(metadata.help, /^  skills install, update/m);
+  assert.doesNotMatch(metadata.help, /--extra-skills/);
+});
+
 test('compiled Windows Node artifact runs without Bash, a runtime compiler or source files', { skip: process.platform !== 'win32' ? 'Unix direct entry uses the packaged compatibility backend' : false }, async t => {
   const fixture = await mkdtemp(join(tmpdir(), 'native cli consumer '));
   t.after(() => rm(fixture, { recursive: true, force: true }));
@@ -106,13 +111,18 @@ test('compiled Unix direct entry uses the byte-identical packaged legacy manager
   const entry = await buildCli(root, join(fixture, 'gestalt.mjs'));
   assert.equal(await readFile(join(fixture, 'legacy/gestalt'), 'utf8'), source);
   const environment = { ...process.env, HOME: fixture, USERPROFILE: fixture, CODEX_HOME: join(fixture, 'Codex ü'), GESTALT_HOME: join(fixture, 'Gestalt ü') };
-  for (const argv of [['help'], ['path', 'codex-home'], ['xerj'], ['unknown command']]) {
+  const setupHelp = ['install', 'update', 'update-restart'].map(command => [command, '--help']);
+  for (const argv of [['help'], ...setupHelp, ['path', 'codex-home'], ['xerj'], ['unknown command']]) {
     const options = { cwd: fixture, encoding: 'utf8', timeout: 10000, env: environment };
     const actual = spawnSync(process.execPath, [entry, ...argv], options);
     const legacy = spawnSync(join(root, 'public/gestalt'), argv, options);
     assert.equal(actual.error, undefined); assert.equal(legacy.error, undefined);
     assert.equal(actual.status, legacy.status); assert.equal(actual.signal, legacy.signal);
     assert.equal(actual.stdout, legacy.stdout); assert.equal(actual.stderr, legacy.stderr);
+    if (argv.includes('--help')) {
+      assert.equal(actual.status, 0, actual.stderr);
+      assert.doesNotMatch(actual.stdout + actual.stderr, /--extra-skills/);
+    }
   }
 });
 

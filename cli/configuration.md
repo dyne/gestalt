@@ -169,7 +169,7 @@ Legacy pairs keep base supervision without silently acquiring model policy.
 
 ## Transfer skills between installations
 
-Export user skills, Gestalt-managed extra skills, Codex-profile skills, and
+Export user skills, Gestalt-managed skills, Codex-profile skills, and
 global skill profiles into one portable archive:
 
 ```sh

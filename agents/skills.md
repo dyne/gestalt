@@ -88,15 +88,3 @@ nonempty inventories, names shorter than 64 characters, canonical relative paths
 and SHA-256 digests; duplicate JSON keys, links, extra files and drift are rejected.
 Checksums describe integrity, not resistance to someone replacing both files and
 receipts or an independent security audit.
-
-## Optional curated third-party skills
-
-The marketplace also maintains an opt-in third-party set. Install or refresh it
-with:
-
-```sh
-gestalt update --extra-skills
-```
-
-These are separate packages. Gestalt never silently disables conflicting
-skills from another enabled plugin.

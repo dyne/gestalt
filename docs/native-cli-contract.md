@@ -45,8 +45,8 @@ parse arguments or change the current permissive/strict behavior of handlers.
 | help, --help, -h, no command | Usage on stdout; exit 0. Trailing tokens currently ignored. |
 | version, --version, -V | Manager first, then detected component versions; trailing tokens ignored. |
 | agents | No args/help prints help; exactly `install` or `update` reconciles Agents/context-mode. |
-| install | `--extra-skills`, help; maintains optional collection, Agents and Mobile. |
-| update, update-restart | Zero/one component (`all`, `gestalt`, `mobile`, `serena`, `playwright`), positional or `--component NAME`; `--extra-skills` only for all/gestalt. Restart requires proven live Mobile ownership. |
+| install | Maintains the optional collection, Agents and Mobile. |
+| update, update-restart | Zero/one component (`all`, `gestalt`, `mobile`, `serena`, `playwright`), positional or `--component NAME`. Restart requires proven live Mobile ownership. |
 | cli | Strip one leading `--`; preserve remaining Codex argv, native stdin and approvals/selectors. `resume` stays a Codex argument, not a manager command. |
 | mobile | Strip one leading `--` and preserve remaining Mobile argv. |
 | scratch | help; `inspect`, `recover`, `inspect-tool-leases`, `recover-tool-leases`; `--cwd ROOT --owner ID`; recovery additionally requires matching `--expect TOKEN --confirm-quiescent`. |

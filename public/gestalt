@@ -828,11 +828,11 @@ Usage: gestalt <command> [options]
 Manage Gestalt Agents and Gestalt Mobile in isolated, user-owned directories.
 
 Commands:
-  install [--extra-skills]  Install or reconcile Agents, optional skills, and Mobile.
+  install                  Install or reconcile Agents, optional skills, and Mobile.
   agents install, update    Install or reconcile Agents and context-mode only.
-  update [COMPONENT] [--extra-skills]
+  update [COMPONENT]
                             Update all installed managed components (default).
-  update-restart [COMPONENT] [--extra-skills]
+  update-restart [COMPONENT]
                             Update from a live Mobile session, then restart Mobile.
   cli [--] [args...]        Start Codex with ~/.codex-gestalt as CODEX_HOME.
   mobile [--] [args...]     Start the managed Gestalt Mobile executable.
@@ -876,7 +876,6 @@ Update components (also accepted as --component COMPONENT):
 
 Optional components absent from this installation are skipped by 'all'.
 Selecting serena or playwright explicitly installs or updates that component only.
---extra-skills applies only to all or gestalt; it adds curated third-party skills.
 Node, npm, Codex, and system language servers are externally maintained.
 
 Environment:

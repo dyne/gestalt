@@ -185,7 +185,6 @@ Later, run `gestalt install`.
 Ordinary installation and update include the independent
 [`dyne/gestalt-skills`](https://github.com/dyne/gestalt-skills) collection. Its
 initial version `0.1.0` provides the ordinary optional skill `nuklear-gui`.
-This is independent of the third-party bundle selected by `--extra-skills`.
 
 ```sh
 gestalt skills install          # collection only

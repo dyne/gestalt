@@ -161,6 +161,20 @@ Legacy `.serena` configuration is preserved in place; existing project settings
 can initialize managed config, while memories and caches are never migrated
 automatically.
 
+Additional checkouts, unpacked dependencies and test source trees can each use
+their own Serena project. When `find_symbol`,
+`get_symbols_overview`, or `find_referencing_symbols` advertises
+`checkout_path`, pass the source root relative to the session workspace
+(for example, `tmp/sessions/<owner>/task-abc123/src`). Pass file names such
+as `src/main.cpp` relative to that tree. Returned paths use the same root.
+Session scratch sources must be in the current owner's task directory.
+Repeating a query in the same scope reuses the backend. Changing scope
+stops the previous backend and starts Serena at the selected root.
+Confirm a representative symbol against the selected source. For C++ reference
+lookups, check the tree's compilation commands and a known caller.
+Managed symbol discovery applies `gestalt source-excludes` and the tree's own
+ignore files. CMake compilation databases under `build/` remain discoverable.
+
 A restrictive native network profile has been observed to time out during real
 MCP startup. This remains a closed failure; the manager does not change network
 authority. Collaboration plan mode is an agent instruction: the tested Codex

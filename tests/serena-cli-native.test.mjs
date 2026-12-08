@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {stubGitignoreParser} from './serena-preparation-fixture.mjs';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { mkdtemp, mkdir, readFile, writeFile, rm, readdir, stat, realpath } from 'node:fs/promises';
@@ -78,6 +79,7 @@ for (const mode of ['default-approval', 'profile-child', 'serena-only-resume', '
     const workspace = join(root, 'one/project'), sibling = join(root, 'two/project');
     const plugin = join(repository, 'plugins/gestalt'), context = join(repository, 'plugins/context-mode');
     const stubs = join(root, 'stubs');
+    await stubGitignoreParser(stubs);
     for (const path of [home, workspace, sibling, join(managed, 'serena'),
       join(home, 'bin'), join(plugin, '.codex-plugin'), join(context, '.codex-plugin'),
       join(repository, '.agents/plugins'), join(stubs, 'ruamel'), join(stubs, 'serena/config')])

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {serenaPreparation} from './serena-preparation-fixture.mjs';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { mkdtemp, mkdir, readFile, writeFile, rm, symlink } from 'node:fs/promises';
@@ -11,8 +12,8 @@ import test from 'node:test';
 // No model service, installation/download, or real repository is used.
 const source = await readFile(resolve('public/gestalt'), 'utf8');
 const program = source.split('run_serena_proxy() {')[1].split("<<'NODE'\n")[1].split('\nNODE\n')[0];
-const prepare = source.split("serena_workspace_prepare() {\n  cat <<'PYTHON'\n")[1].split('\nPYTHON\n}')[0];
 const enabled = process.env.SERENA_NATIVE_TESTS === '1';
+const prepare = enabled ? serenaPreparation(source) : '';
 for (const mode of ['write', 'read-only', 'plan', 'abrupt-owner']) test(`native effective authority ${mode}`, { skip: !enabled, timeout: 30000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'serena-native-'));
   const workspace = join(root, 'workspace'), home = join(root, 'home'), sibling = join(root, 'sibling');

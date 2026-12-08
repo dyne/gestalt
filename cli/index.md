@@ -21,6 +21,7 @@ running Gestalt on Windows.
 | `gestalt update [COMPONENT]` | Update Gestalt core and installed optional components; optionally select one component group |
 | `gestalt update-restart` | From a supported Unix Mobile session, update and gracefully restart Mobile |
 | `gestalt cli [args…]` | Launch Codex with the isolated Gestalt home |
+| `gestalt source-excludes` | Print the shared source-discovery exclusions as a JSON array of directory suffixes |
 | `gestalt serena install` | Prepare the optional managed Serena release |
 | `gestalt serena update [VERSION] [--prune-offline]` | Update Serena and optionally remove inactive releases after shutdown |
 | `gestalt serena version` | Print the installed Serena version without startup |
@@ -41,6 +42,12 @@ running Gestalt on Windows.
 | `gestalt scratch --help` | List the read-only inspection and explicit offline recovery commands |
 | `gestalt clean [--cwd ROOT] [--apply]` | Preview or remove old temporary data on Linux |
 | `gestalt help` | Print command help |
+
+Source walkers can read `gestalt source-excludes` once and prune matching
+directories before descent. Match literal path components at any depth.
+For example, `target` matches a directory named `target`, and `.yarn/cache`
+matches that pair of components while leaving `.yarn/patches` visible.
+Apply the source tree's own ignore rules as well.
 
 ## Launch Codex
 

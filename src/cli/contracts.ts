@@ -2,7 +2,7 @@
 export const commandNames = [
   'install', 'agents', 'update', 'update-restart', 'cli', 'mobile', 'scratch', 'clean',
   'serena', 'playwright', 'path', 'skills', 'skills-export', 'skills-import',
-  'doctor', 'version', 'help',
+  'doctor', 'version', 'help', 'source-excludes',
 ] as const;
 export const internalCommandNames = [
   '__updated-manager', '__update-restart-worker', '__codex-app-server',

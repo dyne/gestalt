@@ -3,7 +3,7 @@ import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
-import { managerHelp, managerVersion } from './manager-metadata.mjs';
+import { managerHelp, managerSourceExclusions, managerVersion } from './manager-metadata.mjs';
 
 export async function buildCli(root, output = join(root, 'dist/cli/gestalt.mjs')) {
   const source = await readFile(join(root, 'public/gestalt'), 'utf8');
@@ -25,7 +25,8 @@ export async function buildCli(root, output = join(root, 'dist/cli/gestalt.mjs')
     banner: { js: [`// GESTALT_CLI_VERSION='${managerVersion(source)}'`, `// GESTALT_UPDATED_MANAGER_API='1'`, ...notices,
       "import { createRequire as bundledCreateRequire } from 'node:module';",
       'const require = bundledCreateRequire(import.meta.url);'].join('\n') },
-    define: { GESTALT_BUILD_VERSION: JSON.stringify(managerVersion(source)), GESTALT_BUILD_HELP: JSON.stringify(managerHelp(source)) },
+    define: { GESTALT_BUILD_VERSION: JSON.stringify(managerVersion(source)), GESTALT_BUILD_HELP: JSON.stringify(managerHelp(source)),
+      GESTALT_BUILD_SOURCE_EXCLUSIONS: JSON.stringify(managerSourceExclusions(source)) },
   });
   await chmod(output, 0o755);
   return output;

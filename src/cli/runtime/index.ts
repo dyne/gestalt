@@ -8,6 +8,8 @@ import { mobileHostSupport } from '../setup/mobile.ts';
 import type { RuntimeTerminal } from './commands.ts';
 import type { CommandHandler } from '../contracts.ts';
 
+declare const GESTALT_BUILD_SOURCE_EXCLUSIONS: string[];
+
 function deferredTool(name: string): CommandHandler {
   return async (_invocation, streams) => {
     await streams.stderr(Buffer.from(`gestalt: native ${name} support is deferred in this core release; use an existing supported Unix Gestalt installation for ${name}. Gestalt CLI and Agents remain available. No profile or installation was changed.\n`));
@@ -17,6 +19,14 @@ function deferredTool(name: string): CommandHandler {
 
 export function createRuntimeHandlers(metadata: CliMetadata, terminal?: RuntimeTerminal, ownershipHelper?: string): CommandHandlers {
   return { ...createDiagnosticHandlers(metadata, undefined, ownershipHelper), skills: skillsHandler(metadata, ownershipHelper),
+    'source-excludes': async (invocation, streams) => {
+      if (invocation.argv.length) {
+        await streams.stderr(Buffer.from('gestalt: usage: gestalt source-excludes\n'));
+        return 1;
+      }
+      await streams.stdout(Buffer.from(JSON.stringify(GESTALT_BUILD_SOURCE_EXCLUSIONS) + '\n'));
+      return 0;
+    },
     'skills-export': skillsTransferHandler(metadata, 'export', ownershipHelper),
     'skills-import': skillsTransferHandler(metadata, 'import', ownershipHelper),
     scratch: scratchHandler, '__scratch-hook': scratchHookHandler, '__codex-app-server': appServerHandler(),

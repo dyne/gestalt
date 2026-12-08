@@ -37,6 +37,11 @@ test('real standalone and npm wrappers preserve read-only help/version/error con
     assert.equal(help.stderr, '');
     assert.match(help.stdout, /^Usage: gestalt/);
     assert.match(help.stdout, /^  clean \[--cwd ROOT\]/m);
+    const exclusions = run(['source-excludes']);
+    assert.equal(exclusions.status, 0, exclusions.stderr);
+    const suffixes = JSON.parse(exclusions.stdout);
+    for (const required of ['.git', 'target', 'node_modules', '.cache', '.yarn/cache'])
+      assert.ok(suffixes.includes(required), required);
     for (const alias of ['help', '--help', '-h']) assert.equal(run([alias]).stdout, help.stdout);
     for (const alias of ['version', '--version', '-V']) {
       const result = run([alias]);

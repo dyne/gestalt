@@ -11,6 +11,16 @@ readonly SUPERVISION_CAPABILITY_SCHEMA=1
 readonly SUPERVISION_CONTRACT_VERSION=1
 readonly MANAGED_SERENA_VERSION='1.7.0'
 readonly MANAGED_UV_VERSION='0.12.23'
+# Directory suffixes for source discovery. Keep this data usable by the
+# standalone launcher and the bundled native CLI (gestalt source-excludes).
+readonly GESTALT_SOURCE_DIRECTORY_EXCLUSIONS='[
+  ".git", ".hg", ".svn", ".gestalt", ".serena", "tmp/sessions", ".cache",
+  "target", ".cargo/registry", ".cargo/git",
+  "node_modules", ".npm", "_cacache", ".pnpm-store", ".yarn/cache", ".yarn/unplugged",
+  ".parcel-cache", ".turbo", ".next", ".nuxt", ".svelte-kit",
+  ".venv", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox", ".nox",
+  ".gradle", ".m2/repository", "CMakeFiles", ".zig-cache", "zig-out", ".dart_tool"
+]'
 readonly DEFAULT_SKILLS_SOURCE='https://github.com/dyne/gestalt-skills'
 readonly DEFAULT_SKILLS_REF='main'
 serena_install_candidate=''
@@ -858,6 +868,7 @@ Commands:
   serena doctor [--cwd ROOT] Check install, sandbox, MCP tools and optional language readiness.
   serena index --cwd ROOT    Explicit native symbol/cache warmup for one project.
   serena mcp --cwd ROOT      Confined workspace MCP; always Codex context and editing mode.
+  source-excludes            Print source discovery's excluded directory suffixes as JSON.
   path [NAME|--json]        Print managed executable and runtime paths.
   skills install, update   Maintain the optional Dyne.org skill collection only.
   skills status [--json]   Read installed version, revision and integrity.
@@ -906,23 +917,56 @@ validate_managed_tree_path() {
   done
 }
 
-serena_workspace_prepare() {
+source_directory_filter_python() {
+  printf 'SOURCE_EXCLUDES = %s\n' "$GESTALT_SOURCE_DIRECTORY_EXCLUSIONS"
   cat <<'PYTHON'
-import sys, os, json, pathlib, tempfile, fcntl
+excluded_names = frozenset(name for name in SOURCE_EXCLUDES if '/' not in name)
+excluded_suffixes = [tuple(name.split('/')) for name in SOURCE_EXCLUDES if '/' in name]
+def excluded_directory(path):
+    return path.name in excluded_names or any(path.parts[-len(parts):] == parts for parts in excluded_suffixes)
+PYTHON
+}
+
+serena_workspace_prepare() {
+  source_directory_filter_python
+  cat <<'PYTHON'
+import sys, os, json, pathlib, tempfile, fcntl, hashlib
 sys.dont_write_bytecode = True
 root = pathlib.Path(sys.argv[1])
 executable = sys.argv[2]
 settings = json.loads(sys.argv[3])
 state = root / '.gestalt' / 'serena'
 try:
+    checkout = settings.get('checkout')
+    shared_servers = state / 'language_servers'
+    state_base = root / '.gestalt'
+    if checkout:
+        # This runs inside the existing Codex sandbox. The owner was validated
+        # by the scratch runtime; the relative source tree is a tool argument.
+        owner = pathlib.Path(settings['owner'])
+        candidate = root / checkout
+        relative = candidate.relative_to(root)
+        if candidate.is_relative_to(owner):
+            relative = candidate.relative_to(owner)
+            if not relative.parts or not relative.parts[0].startswith('task-'):
+                raise ValueError('expected a source tree in a session task directory')
+        if (not relative.parts or candidate in owner.parents or candidate.resolve(strict=True) != candidate
+                or not candidate.is_dir() or any(excluded_directory(p) for p in (relative, *relative.parents))):
+            raise ValueError('expected a workspace source tree outside managed state and caches')
+        # Each source tree has independent configuration outside the tree itself.
+        identity = hashlib.sha256(os.fsencode(candidate)).hexdigest()
+        state_base = owner / '.gestalt'
+        state = state_base / ('serena-source-' + identity)
+        root = candidate
     # Refuse redirected state before creating or importing anything that writes.
-    for path in (root / '.gestalt', state):
+    for path in (state_base, state):
         if path.is_symlink() or (path.exists() and not path.is_dir()):
             raise ValueError('workspace state must be a directory without symlinks')
     interpreter_targets = {pathlib.Path(settings['python']).resolve()}
     interpreter_targets.update(pathlib.Path(p).resolve() for p in settings.get('pythonExecutables', []))
-    if state.exists():
-        for directory, dirs, files in os.walk(state, followlinks=False):
+    share_servers = checkout and shared_servers.resolve() == shared_servers and shared_servers.is_dir()
+    for managed_tree in ([state, shared_servers] if share_servers else [state]):
+        for directory, dirs, files in os.walk(managed_tree, followlinks=False):
             for name in dirs + files:
                 path = pathlib.Path(directory) / name
                 if path.is_symlink():
@@ -930,11 +974,16 @@ try:
                     interpreter_link = (path.name in {'python', 'python3', 'python3.13'} and path.parent.name == 'bin'
                         and (path.is_relative_to(state / 'uv-tools') or path.is_relative_to(state / 'uv-cache'))
                         and target in interpreter_targets)
-                    if not target.is_relative_to(state) and not interpreter_link:
+                    shared_tooling = share_servers and path == state / 'language_servers' and target == shared_servers
+                    if not target.is_relative_to(managed_tree) and not interpreter_link and not shared_tooling:
                         raise ValueError('workspace state contains an escaping symlink')
     state.mkdir(parents=True, exist_ok=True, mode=0o700)
     lock = open(state / '.prepare.lock', 'a')
     fcntl.flock(lock, fcntl.LOCK_EX)
+    if share_servers:
+        resources = state / 'language_servers'
+        if not resources.exists() and not resources.is_symlink():
+            resources.symlink_to(shared_servers, target_is_directory=True)
     directories = ['home', 'tmp', 'uv-tools', 'uv-bin', 'uv-cache', 'xdg-cache', 'xdg-config',
                    'xdg-data', 'xdg-state', 'pycache', 'python-user', 'npm-cache', 'npm-prefix', 'clangd']
     for name in directories:
@@ -972,13 +1021,12 @@ try:
     # clangd stores project shards beside the selected compilation database,
     # independently of XDG_CACHE_HOME. Give each database a managed copy and
     # select it through workspace-local user configuration (no source edits).
-    import hashlib, re
+    import re
     fragments = []
     databases = []
     project_configs = []
-    skipped = {'.git', '.gestalt', '.serena', '.cache', 'node_modules', '.venv'}
     for directory, dirs, files in os.walk(root, followlinks=False):
-        dirs[:] = sorted(name for name in dirs if name not in skipped
+        dirs[:] = sorted(name for name in dirs if not excluded_directory(pathlib.Path(directory) / name)
                          and not (pathlib.Path(directory) / name).is_symlink())
         if '.clangd' in files:
             project_configs.append(pathlib.Path(directory) / '.clangd')
@@ -1099,16 +1147,21 @@ try:
     SerenaConfig.from_config_file()
     global_path = state / 'serena_config.yml'
     config = load(global_path)
-    config['project_serena_folder_location'] = '$projectDir/.gestalt/serena'
+    config['project_serena_folder_location'] = '$projectDir/' + os.path.relpath(state, root)
     config['web_dashboard'] = False
     config['web_dashboard_open_on_launch'] = False
     config['gui_log_window'] = False
     config['trusted_project_path_patterns'] = []
     config['projects'] = [str(root)]
-    config['ignored_paths'] = list(dict.fromkeys([*(config.get('ignored_paths') or []), '.gestalt/**']))
+    ignore_patterns = ['**/' + name + '/' for name in SOURCE_EXCLUDES]
+    for parts in excluded_suffixes:
+        for n in range(1, len(parts)):
+            if root.parts[-n:] == parts[:n]:
+                ignore_patterns.append('/' + '/'.join(parts[n:]) + '/')
+    config['ignored_paths'] = list(dict.fromkeys([*(config.get('ignored_paths') or []), *ignore_patterns]))
     ls = config.get('ls_specific_settings') or {}
     config['ls_specific_settings'] = ls
-    ls.setdefault('cpp', {})['compile_commands_dir'] = '.gestalt/serena/clangd'
+    ls.setdefault('cpp', {})['compile_commands_dir'] = str(state / 'clangd') if checkout else '.gestalt/serena/clangd'
     config['excluded_tools'] = list(dict.fromkeys([*(config.get('excluded_tools') or []),
         'execute_shell_command', 'activate_project', 'switch_modes']))
     save(global_path, config)
@@ -1116,12 +1169,25 @@ try:
     # from existing project settings, never copy/move legacy memories or caches.
     for name in ('project.yml', 'project.local.yml'):
         destination, legacy = state / name, root / '.serena' / name
-        if not destination.exists() and legacy.is_file():
+        if not checkout and not destination.exists() and legacy.is_file():
             save(destination, load(legacy))
     native = SerenaConfig.from_config_file()
     project_path = state / 'project.yml'
+    if not project_path.exists():
+        # Serena 1.7 and 2.1 use GitignoreParser alone for initial language
+        # detection. Keep its ranking and Git rules while pruning cache trees
+        # before it counts files. The adapter lives only in this preparation
+        # process; the server starts with the persisted ignored_paths above.
+        from serena.util import file_system
+        class SourceIgnoreParser(file_system.GitignoreParser):
+            def should_ignore(self, path):
+                entry = root / path
+                return entry.is_symlink() or (excluded_directory(entry) and entry.is_dir()) or super().should_ignore(path)
+        file_system.GitignoreParser = SourceIgnoreParser
     ProjectConfig.load(root, native, autogen=ProjectConfigAutoGenerationMode.SYNCHRONOUS)
     project = load(project_path)
+    if checkout:
+        project['read_only'] = True
     project['ignored_paths'] = list(dict.fromkeys([*(project.get('ignored_paths') or []), '.gestalt/**']))
     save(project_path, project)
     lock.close()
@@ -2512,6 +2578,7 @@ serena_operator() {
     sandbox_report=${doctor_sandbox_report:-$(codex_sandbox_probe)}
   fi
   GESTALT_SERENA_SANDBOX_REPORT=$sandbox_report \
+    GESTALT_SOURCE_FILTER="$(source_directory_filter_python)" \
     GESTALT_SERENA_PREPARE="$(serena_workspace_prepare)" GESTALT_SERENA_NODE="$(command -v node)" \
     GESTALT_SERENA_SUPERVISOR="$(serena_operator_supervisor)" \
     node --input-type=module - "$gestalt_home/serena/active.json" "$action" "$workspace" "$json_output" <<'JS'
@@ -2539,7 +2606,7 @@ const emit = () => {
   }
 };
 function killGroup(kind) { if (child?.pid) { try { process.kill(-child.pid, kind); } catch {} } }
-const driver = String.raw`
+const driver = process.env.GESTALT_SOURCE_FILTER + '\n' + String.raw`
 import asyncio, json, os, pathlib, sys
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
@@ -2556,7 +2623,8 @@ if root:
     visited = 0
     for directory, dirs, files in os.walk(root, followlinks=False):
         visited += 1
-        dirs[:] = sorted(d for d in dirs if d not in {'.git','.gestalt','.serena','node_modules','.venv','venv','vendor','target','dist','build'} and not (pathlib.Path(directory)/d).is_symlink())
+        dirs[:] = sorted(d for d in dirs if d not in {'venv','vendor','dist','build'}
+                         and not excluded_directory(pathlib.Path(directory)/d) and not (pathlib.Path(directory)/d).is_symlink())
         for name in sorted(files):
             if visited >= 1000:
                 break
@@ -2701,11 +2769,19 @@ if (install.schemaVersion !== 1 || (install.contractVersion !== 1 && install.ver
     !Array.isArray(install.tools) || !install.tools.length || install.tools.some(t => !t?.name || !t.inputSchema))
   throw new Error('incompatible Serena installation; run gestalt serena install');
 const tools = install.tools.filter(t => allowed.has(t.name));
+const scopedReadTools = new Set(['get_symbols_overview', 'find_symbol', 'find_referencing_symbols']);
+const scopeEnabled = Boolean(process.env.GESTALT_SESSION_TMP_CONTEXT);
+const catalog = tools.map(tool => scopeEnabled && scopedReadTools.has(tool.name) ? {
+  ...tool, inputSchema: { ...tool.inputSchema, properties: { ...tool.inputSchema.properties,
+    checkout_path: { type: 'string', description: 'Workspace-relative root of an additional checkout, unpacked source tree, or test tree. Session scratch must belong to this session. File arguments and results are relative to this root.' }
+  } }
+} : tool);
 if (!['get_symbols_overview', 'find_symbol', 'initial_instructions', 'replace_symbol_body'].every(name => tools.some(t => t.name === name)))
   throw new Error('incomplete Serena tool catalog; run gestalt serena install');
 const guidance = 'Serena is bound to the active workspace. Follow the session instructions and approvals; '
   + 'collaboration plan mode prohibits edits even when the native filesystem policy permits them. '
-  + 'A listed tool does not grant write authority. Do not switch projects or modes.';
+  + 'A listed tool does not grant write authority. Do not switch projects or modes.'
+  + (scopeEnabled ? ' For additional source trees, pass checkout_path on symbol queries and use paths relative to that tree.' : '');
 const send = message => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
 let runtime;
 let closed = false;
@@ -2744,19 +2820,29 @@ function policy(message) {
     throw new Error('Serena unavailable: Codex sandbox workspace differs from the bound project');
   return state;
 }
-async function start(state) {
-  const key = JSON.stringify(state);
+async function start(state, checkout) {
+  const key = JSON.stringify([state, checkout]);
   if (runtime?.key === key && runtime.child.exitCode === null) return runtime;
   await stop();
-  const args = ['sandbox', '--sandbox-state-json', key, '--', install.python, '-c', prepare, workspace, install.executable,
-    JSON.stringify({ python: install.python, uv: install.uv, pythonInstallDir: install.pythonInstallDir, pythonExecutables: install.pythonExecutables ?? [] }),
-    'start-mcp-server', '--project', workspace, '--context', 'codex', '--mode', 'editing',
-    '--enable-web-dashboard', 'false', '--open-web-dashboard', 'false', '--enable-gui-log-window', 'false'];
   const manager = process.argv[2];
   const source = (await readFile(manager, 'utf8')).match(/^\/\/ BEGIN SESSION SCRATCH RUNTIME\n([\s\S]*?)^\/\/ END SESSION SCRATCH RUNTIME/m);
   if (!source) throw Error('temporary lifecycle runtime missing');
   const {createRequire} = await import('node:module');
-  const scratch = new Function('require', source[1] + '\nreturn {scratchGuardianProgram,scratchSpawnProgram};')(createRequire(import.meta.url));
+  const scratch = new Function('require', source[1] + '\nreturn {scratchContext,scratchGuardianProgram,scratchSpawnProgram};')(createRequire(import.meta.url));
+  const settings = { python: install.python, uv: install.uv, pythonInstallDir: install.pythonInstallDir, pythonExecutables: install.pythonExecutables ?? [] };
+  let project = workspace;
+  if (checkout !== undefined) {
+    const owner = scratch.scratchContext();
+    project = resolve(workspace, checkout);
+    const sessions = resolve(workspace, 'tmp/sessions');
+    if (owner?.workspacePath !== workspace ||
+        ((project === sessions || project.startsWith(sessions + '/')) && !project.startsWith(owner.directory + '/task-')))
+      throw new Error('Source tree must belong to the workspace or current session task directory');
+    Object.assign(settings, { owner: owner.directory, checkout });
+  }
+  const args = ['sandbox', '--sandbox-state-json', JSON.stringify(state), '--', install.python, '-c', prepare, workspace, install.executable,
+    JSON.stringify(settings), 'start-mcp-server', '--project', project, '--context', 'codex', '--mode', 'editing',
+    '--enable-web-dashboard', 'false', '--open-web-dashboard', 'false', '--enable-gui-log-window', 'false'];
   const supervisor = scratch.scratchGuardianProgram(manager, 'serena-mcp', supervise) ?? supervise;
   const child = scratch.scratchSpawnProgram(supervisor, ['codex', JSON.stringify(args), workspace],
     { cwd: workspace, env: process.env, detached: true, stdio: ['pipe', 'pipe', 'inherit', 'pipe'], label: 'gestalt-serena-lifetime' });
@@ -2787,7 +2873,8 @@ async function start(state) {
   await instance.request('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'gestalt-serena', version: '1' } });
   child.stdio[3].write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
   const live = await instance.request('tools/list', {});
-  if (!tools.every(tool => live.tools?.some(t => t.name === tool.name && JSON.stringify(t.inputSchema) === JSON.stringify(tool.inputSchema)))) {
+  const required = checkout === undefined ? tools : tools.filter(tool => scopedReadTools.has(tool.name));
+  if (!required.every(tool => live.tools?.some(t => t.name === tool.name && JSON.stringify(t.inputSchema) === JSON.stringify(tool.inputSchema)))) {
     await stop();
     throw new Error('Serena installed tool catalog does not match the running release');
   }
@@ -2801,12 +2888,20 @@ async function handle(message) {
       capabilities: { tools: {}, experimental: { 'codex/sandbox-state-meta': {} } },
       serverInfo: { name: 'gestalt-serena', version: install.version }, instructions: guidance };
     else if (message.method === 'ping') result = {};
-    else if (message.method === 'tools/list') result = { tools };
+    else if (message.method === 'tools/list') result = { tools: catalog };
     else if (message.method === 'tools/call') {
       if (!tools.some(tool => tool.name === message.params?.name)) throw new Error('Serena tool unavailable in the bound Codex context');
       const state = policy(message);
-      const instance = await start(state);
-      result = await instance.request('tools/call', { name: message.params.name, arguments: message.params.arguments ?? {} });
+      const { checkout_path: checkout, ...args } = message.params.arguments ?? {};
+      if (checkout !== undefined) {
+        if (!scopeEnabled || !scopedReadTools.has(message.params.name) || typeof checkout !== 'string' ||
+            checkout.split('/').some(part => !part || part === '.' || part === '..'))
+          throw new Error('Invalid source tree or unsupported scoped operation');
+        if (typeof args.relative_path === 'string' && (args.relative_path.startsWith('/') || args.relative_path.split('/').includes('..')))
+          throw new Error('File paths must be relative to the selected source tree');
+      }
+      const instance = await start(state, checkout);
+      result = await instance.request('tools/call', { name: message.params.name, arguments: args });
       if (message.params.name === 'initial_instructions' && Array.isArray(result.content))
         result.content.push({ type: 'text', text: guidance });
     } else { send({ id: message.id, error: { code: -32601, message: 'Unsupported managed Serena MCP method' } }); return; }
@@ -6580,6 +6675,10 @@ main() {
     mobile) command_mobile "$@" ;;
     xerj) die 'Xerj has been retired; run gestalt update to migrate managed configuration. User data is retained.' ;;
     serena) command_serena "$@" ;;
+    source-excludes)
+      (($# == 0)) || die 'usage: gestalt source-excludes'
+      printf '%s\n' "$GESTALT_SOURCE_DIRECTORY_EXCLUSIONS"
+      ;;
     playwright) command_playwright "$@" ;;
     path) command_path "$@" ;;
     skills) command_skills "$@" ;;

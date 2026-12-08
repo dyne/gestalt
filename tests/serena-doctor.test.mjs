@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {serenaPreparation, stubGitignoreParser} from './serena-preparation-fixture.mjs';
 import { spawn } from 'node:child_process';
 import { mkdtemp, mkdir, writeFile, readFile, rm, readdir, chmod } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -10,6 +11,7 @@ async function fixture(t,{agentInterface=false}={}) {
   const root = await mkdtemp(join(tmpdir(),'serena-doctor-')); t.after(async()=>{await chmod(join(root,'home'),0o755);await chmod(join(root,'workspace with spaces'),0o755);await rm(root,{recursive:true,force:true});});
   const home=join(root,'home'), managed=join(root,'managed'), workspace=join(root,'workspace with spaces'), stubs=join(root,'stubs');
   for(const p of [join(root,'bin'),home,workspace,join(managed,'serena'),join(root,'python'),join(stubs,'ruamel'),join(stubs,'serena/config'),join(stubs,'mcp/client')])await mkdir(p,{recursive:true});
+  await stubGitignoreParser(stubs);
   await writeFile(join(workspace,'example.py'),'def greet():\n    return 1\n');
   await writeFile(join(root,'bin/codex'),`#!/bin/bash
 if [[ $SANDBOX_MODE == blocked ]]; then
@@ -130,7 +132,7 @@ test('installer catalog uses wire aliases and remains usable by doctor with MCP 
   // catalog through the public doctor command and a live fixture MCP connection.
   const catalog=source.split('async def catalog():\n')[1].split('\nrequired = ')[0];
   assert.ok(catalog,'installer catalog function must be present');
-  const prepare=source.split("serena_workspace_prepare() {\n  cat <<'PYTHON'\n")[1].split('\nPYTHON\n}')[0];
+  const prepare = serenaPreparation(source);
   const supervisor=source.split("serena_operator_supervisor() {\n  cat <<'JS'\n")[1].split('\nJS\n}')[0];
   const settings=JSON.parse(await readFile(f.descriptor,'utf8'));
   const program=`import asyncio,json,os,sys,pathlib
@@ -235,6 +237,19 @@ test('native index is explicit and writes project-local cache while retaining so
   assert.deepEqual(await readdir(f.home),[]);
 });
 
+
+test('doctor ignores generated sources using the shared directory policy', async t => {
+  const f = await fixture(t);
+  const root = join(f.root, 'cache-only');
+  for (const suffix of ['target/debug', 'deps/.yarn/cache', 'nested/.cache']) {
+    const path = join(root, suffix);
+    await mkdir(path, {recursive: true});
+    await writeFile(join(path, 'generated.py'), 'def cached(): pass');
+  }
+  const r = await f.doctor({}, root);
+  assert.equal(r.code, 1);
+  assert.equal(r.report.reason, 'no-supported-source-within-probe-limit');
+});
 
 test('source probe enforces entry bound inside a single large directory',async t=>{
   const f=await fixture(t), root=join(f.root,'large-project');await mkdir(root);

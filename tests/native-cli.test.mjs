@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { buildCli } from '../scripts/build-cli.mjs';
-import { managerHelp, managerVersion } from '../scripts/manager-metadata.mjs';
+import { managerHelp, managerVersion, managerSourceExclusions } from '../scripts/manager-metadata.mjs';
 import { runCli } from '../src/cli/dispatch.ts';
 import { commandNames, internalCommandNames } from '../src/cli/contracts.ts';
 import { createRuntimeHandlers } from '../src/cli/runtime/index.ts';
@@ -50,6 +50,9 @@ test('compiled Windows Node artifact runs without Bash, a runtime compiler or so
     assert.equal(result.stderr, '');
   }
   const unknown = run(['not a command']);
+  const excludes = run(['source-excludes']);
+  assert.equal(excludes.status, 0, excludes.stderr);
+  assert.deepEqual(JSON.parse(excludes.stdout), managerSourceExclusions(source));
   assert.equal(unknown.status, 1);
   assert.equal(unknown.stdout, '');
   assert.equal(unknown.stderr, "gestalt: unknown command: not a command (run 'gestalt help')\n");

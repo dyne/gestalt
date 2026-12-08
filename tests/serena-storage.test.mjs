@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
+import {serenaPreparation, stubGitignoreParser} from './serena-preparation-fixture.mjs';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { mkdtemp, mkdir, writeFile, readFile, rm, symlink, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import {sessionScratch,mobileResourceLease} from './session-scratch-fixture.mjs';
 
 const source = await readFile(resolve('public/gestalt'), 'utf8');
-const prepare = source.split("serena_workspace_prepare() {\n  cat <<'PYTHON'\n")[1].split('\nPYTHON\n}')[0];
+const prepare = serenaPreparation(source);
 const manager = resolve('public/gestalt');
 async function run(command, args, env, input) {
   const child = spawn(command, args, { env, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -23,6 +24,7 @@ async function fixture({ agentInterface = false } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'serena-storage-'));
   const workspace = join(root, 'workspace with spaces'), home = join(root, 'home'), stubs = join(root, 'stubs');
   for (const path of [workspace, home, join(stubs, 'ruamel'), join(stubs, 'serena/config')]) await mkdir(path, { recursive: true });
+  await stubGitignoreParser(stubs);
   // Minimal release API stand-ins keep ordinary tests offline. The real-release
   // smoke separately verifies these same invariants with Serena1.7.0 itself.
   await writeFile(join(stubs, 'ruamel/yaml.py'), `import json\nclass YAML:\n def load(self,s): return json.load(s)\n def load_all(self,s): return (json.loads(part) for part in s.read().split("---") if part.strip())\n def dump(self,v,s): json.dump(v,s)\n`);
@@ -104,7 +106,8 @@ for (const language of ['python', 'typescript', 'cpp']) test(`native storage pre
     const global = JSON.parse(await readFile(join(state, 'serena_config.yml')));
     assert.equal(global.project_serena_folder_location, '$projectDir/.gestalt/serena');
     assert.equal(global.ls_specific_settings.cpp.compile_commands_dir, '.gestalt/serena/clangd');
-    assert.deepEqual(global.ignored_paths, ['kept-global/**', '.gestalt/**']);
+    for (const pattern of ['kept-global/**', '**/.gestalt/', '**/node_modules/', '**/.yarn/cache/', '**/__pycache__/'])
+      assert.ok(global.ignored_paths.includes(pattern), pattern);
     assert.deepEqual(global.trusted_project_path_patterns, []);
     assert.equal(global.web_dashboard, false);
     const project = JSON.parse(await readFile(join(state, 'project.yml')));
@@ -151,6 +154,40 @@ test('equal-basename workspaces and a worktree git file have independent state',
       const result = await f.boot(root); assert.equal(result.code, 0, result.stderr);
       assert.equal(JSON.parse(result.stdout).env.SERENA_HOME, join(root, '.gestalt/serena'));
     }
+  } finally { await f.close(); }
+});
+
+test('review preparation confines project state and honors a fresh checkout after workspace startup', async () => {
+  const f = await fixture();
+  try {
+    const scratch = await sessionScratch(f.workspace);
+    const owner = scratch.context.directory;
+    const checkout = join(owner, 'task-first', 'src');
+    const workspace = scratch.context.workspacePath;
+    const boot = path => run('python3', ['-c', prepare, workspace, join(f.root, 'native'),
+      JSON.stringify({...f.settings, owner, checkout: relative(workspace, path)}),
+      'start-mcp-server', '--project', path], {...f.env, ...scratch.environment});
+    assert.equal((await f.boot()).code, 0);
+    await mkdir(join(checkout, '.serena'), {recursive: true});
+    await writeFile(join(checkout, '.serena/project.yml'), 'untrusted fixture content');
+    const cache = join(checkout, 'tools', 'node_modules', 'dependency');
+    await mkdir(cache, {recursive: true});
+    await writeFile(join(cache, 'compile_commands.json'), '[]');
+    assert.notEqual((await boot(cache)).code, 0, 'installed package cache accepted as a source root');
+    const foreign = join(workspace, 'tmp/sessions/other/task-first/src');
+    await mkdir(foreign, {recursive: true});
+    assert.notEqual((await boot(foreign)).code, 0, 'another session owner accepted');
+    const result = await boot(checkout);
+    assert.equal(result.code, 0, result.stderr);
+    const state = JSON.parse(result.stdout).env.SERENA_HOME;
+    assert.ok(state.startsWith(join(owner, '.gestalt') + '/'));
+    assert.equal(JSON.parse(await readFile(join(state, 'project.yml'))).read_only, true);
+    assert.equal(await readFile(join(checkout, '.serena/project.yml'), 'utf8'), 'untrusted fixture content');
+    assert.deepEqual((await readdir(checkout)).sort(), ['.serena', 'tools']);
+    assert.doesNotMatch(await readFile(join(state, 'xdg-config/clangd/config.yaml'), 'utf8'), /CompilationDatabase/);
+    const alias = join(owner, 'task-alias');
+    await symlink(checkout, alias);
+    assert.notEqual((await boot(alias)).code, 0, 'redirected checkout accepted');
   } finally { await f.close(); }
 });
 

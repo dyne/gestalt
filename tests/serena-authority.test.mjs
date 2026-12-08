@@ -31,7 +31,7 @@ process.on('SIGTERM',()=>process.exit(0));
 require('node:readline').createInterface({input:process.stdin}).on('line',async line=>{await ready;const m=JSON.parse(line);if(m.id===undefined)return;let result={};
 if(m.method==='initialize')result={protocolVersion:m.params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'Serena',version:'SDK'}};
 if(m.method==='tools/list')result={tools:${JSON.stringify(catalog)}};
-if(m.method==='tools/call')result={content:[{type:'text',text:JSON.stringify({pid:process.pid,descendant:descendant.pid,state:JSON.parse(args[2]),args,contextSha256:scratch?require('node:crypto').createHash('sha256').update(scratch).digest('hex'):null,temporaryMatches:scratch?['TMPDIR','TMP','TEMP'].every(name=>process.env[name]===JSON.parse(scratch).directory):null})}],isError:false};
+if(m.method==='tools/call')result={content:[{type:'text',text:JSON.stringify({pid:process.pid,descendant:descendant.pid,state:JSON.parse(args[2]),args,toolArgs:m.params.arguments,contextSha256:scratch?require('node:crypto').createHash('sha256').update(scratch).digest('hex'):null,temporaryMatches:scratch?['TMPDIR','TMP','TEMP'].every(name=>process.env[name]===JSON.parse(scratch).directory):null})}],isError:false};
 process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:m.id,result})+'\\n',()=>{if(m.params?.arguments?.exitLeader)process.exit(0);});});
 `,{mode:0o755});
  await writeFile(join(root,'worker.cjs'),workerProgram(join(root,'workers.jsonl'),"process.on('SIGTERM',()=>{});process.send('ready');setInterval(()=>{},1000);"));
@@ -119,6 +119,40 @@ test('missing, disabled, external, mismatched and unrestricted authority fail cl
  for(const profile of [{type:'disabled'},{type:'external',network:'enabled'},{type:'managed',file_system:{type:'unrestricted'},network:'enabled'}])assert.match((await f.call('find_symbol',{...f.state,permissionProfile:profile})).error.message,/metadata required/);
  assert.match((await f.call('find_symbol',{...f.state,sandboxCwd:'file:///sibling'})).error.message,/differs/);await assert.rejects(readFile(join(f.root,'starts')),{code:'ENOENT'});
 }finally{await f.close();}});
+
+test('one session can read two review checkouts under its original sandbox policy', async () => {
+  const f = await fixture({managedScratch: true});
+  try {
+    const owner = 'tmp/sessions/' + f.scratch.context.ownerId;
+    const call = (name, args) => f.request('tools/call', {name, arguments: args,
+      _meta: {'codex/sandbox-state-meta': f.state}});
+    const listed = (await f.request('tools/list', {})).result.tools;
+    const properties = name => listed.find(t => t.name === name).inputSchema.properties;
+    assert.ok(properties('find_symbol').checkout_path);
+    assert.equal(properties('replace_symbol_body').checkout_path, undefined);
+    let previous;
+    for (const checkout of [owner + '/task-one/src', 'fixtures/unpacked']) {
+      const file = {relative_path: 'sample.cpp', name_path_pattern: 'reviewed'};
+      const result = payload(await call('find_symbol', {...file, checkout_path: checkout}));
+      assert.equal(result.args[result.args.indexOf('--project') + 1], join(f.workspace, checkout));
+      assert.deepEqual(result.state, f.state);
+      assert.deepEqual(result.toolArgs, file);
+      if (previous) await dead(previous.pid);
+      const repeated = payload(await call('get_symbols_overview', {relative_path: file.relative_path, checkout_path: checkout}));
+      assert.equal(repeated.pid, result.pid);
+      previous = result;
+    }
+    const ordinary = payload(await f.call('find_symbol'));
+    assert.equal(ordinary.args[ordinary.args.indexOf('--project') + 1], f.workspace);
+    await dead(previous.pid);
+    const checkout = owner + '/task-two/src';
+    for (const [tool, args] of [
+      ['replace_symbol_body', {checkout_path: checkout}],
+      ['find_symbol', {checkout_path: 'tmp/sessions/other/task-one/src'}],
+      ['find_symbol', {checkout_path: checkout, relative_path: '../unrelated.cpp'}]
+    ]) assert.ok((await call(tool, args)).error);
+  } finally { await f.close(); }
+});
 
 for(const variant of ['policy restart','EOF','SIGKILL','native leader exit'])
 test('synthetic managed scratch retains context and releases borrowers after '+variant,async()=>{

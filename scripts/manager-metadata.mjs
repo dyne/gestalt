@@ -1,3 +1,10 @@
+/** The standalone manager carries the source-walk policy in its single-file distribution. */
+export function managerSourceExclusions(source) {
+  const match = /^readonly GESTALT_SOURCE_DIRECTORY_EXCLUSIONS='(\[[^']*\])'$/m.exec(source);
+  if (!match) throw new Error('missing source directory exclusions');
+  return JSON.parse(match[1]);
+}
+
 /** The released manager owns version identity until the native CLI cuts over. */
 export function managerVersion(source) {
   const versions = [...source.replaceAll('\r\n', '\n').matchAll(/^readonly GESTALT_CLI_VERSION='([^']*)'$/gm)];

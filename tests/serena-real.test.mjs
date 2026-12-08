@@ -1,15 +1,81 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import {serenaPreparation} from './serena-preparation-fixture.mjs';
+import { execFile, spawn } from 'node:child_process';
+import { promisify } from 'node:util';
 import { createInterface } from 'node:readline';
-import { mkdtemp, mkdir, writeFile, readFile, cp, rm, symlink } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, cp, rm, symlink, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import test from 'node:test';
+import { sessionScratch } from './session-scratch-fixture.mjs';
 
 // Opt-in installed-release smoke. The supplied JSON has the same installation
 // descriptor as the manager; no installation or downloads happen in this test.
 const descriptor = process.env.SERENA_REAL_INSTALL;
 const manager = resolve('public/gestalt');
+const execute = promisify(execFile);
+
+test('real Serena resolves worktree and unpacked C++ sources while excluding nested package caches',
+  {skip: !descriptor || !process.env.SERENA_REAL_LANGUAGE_SERVERS, timeout: 90000}, async t => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'serena-review-')));
+    t.after(() => rm(root, {recursive: true, force: true}));
+    const scratch = await sessionScratch(root);
+    await writeFile(join(root, 'tmp/sessions/.gitignore'), '*\n');
+    const base = join(root, 'base');
+    const checkout = join(scratch.context.directory, 'task-first', 'src');
+    await mkdir(base);
+    const git = (...args) => execute('git', ['-C', base, ...args]);
+    await git('init', '-q');
+    await writeFile(join(base, 'sample.cpp'), 'int baseline() { return 0; }\n');
+    await git('add', 'sample.cpp');
+    await git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@localhost', 'commit', '-qm', 'base');
+    const install = JSON.parse(await readFile(descriptor, 'utf8'));
+    const source = await readFile(manager, 'utf8');
+    const prepare = serenaPreparation(source);
+    const native = async (tree, ...args) => {
+      const settings = tree === root ? install : {...install, owner: scratch.context.directory, checkout: relative(root, tree)};
+      const result = await execute(install.python, ['-I', '-B', '-c', prepare, root, install.executable,
+        JSON.stringify(settings), 'project', ...args, tree], {
+        cwd: root, env: {...process.env, ...scratch.environment, UV_OFFLINE: '1'}, timeout: 30000
+      });
+      return result.stdout;
+    };
+    // Prime the parent before the checkout exists, as in a running review.
+    await native(root, 'is_ignored_path', 'base/sample.cpp');
+    await git('worktree', 'add', '--detach', checkout, 'HEAD');
+    await writeFile(join(checkout, 'sample.cpp'), 'int pr_only() { return 1; }\n');
+    await writeFile(join(checkout, '.gitignore'), '/generated.cpp\n');
+    await writeFile(join(checkout, 'generated.cpp'), 'int generated;\n');
+    await writeFile(join(checkout, 'compile_commands.json'), JSON.stringify([
+      {directory: checkout, file: 'sample.cpp', arguments: ['c++', '-std=c++20', '-c', 'sample.cpp']}
+    ]));
+    const file = join(checkout, 'sample.cpp');
+    assert.match(await native(root, 'is_ignored_path', file), / IS ignored/);
+    await cp(process.env.SERENA_REAL_LANGUAGE_SERVERS, join(root, '.gestalt/serena/language_servers'), {recursive: true});
+    assert.match(await native(checkout, 'is_ignored_path', file), / IS NOT ignored/);
+    assert.match(await native(checkout, 'is_ignored_path', join(checkout, 'generated.cpp')), / IS ignored/);
+    const symbols = await native(checkout, 'index-file', '--verbose', file);
+    assert.match(symbols, /pr_only at line/);
+    assert.doesNotMatch(symbols, /baseline at line/);
+    assert.equal(await readFile(join(root, 'tmp/sessions/.gitignore'), 'utf8'), '*\n');
+    await assert.rejects(readFile(join(checkout, '.gestalt/serena/project.yml')), {code: 'ENOENT'});
+
+    // An unpacked test tree may have neither Git metadata nor ignore files.
+    const tree = join(root, 'test-inputs', 'unpacked');
+    await mkdir(tree, {recursive: true});
+    const fixtureSource = join(tree, 'fixture.cpp');
+    await writeFile(fixtureSource, 'int fixture_only() { return 2; }\n');
+    const caches = ['node_modules/pkg', 'deps/.yarn/cache', 'nested/.cache', 'rust/target/debug'];
+    for (const cache of caches) {
+      const directory = join(tree, cache);
+      await mkdir(directory, {recursive: true});
+      await writeFile(join(directory, 'cached.js'), 'function cache_only() {}\n');
+    }
+    for (const cache of caches)
+      assert.match(await native(tree, 'is_ignored_path', join(tree, cache, 'cached.js')), / IS ignored/);
+    assert.match(await native(tree, 'index-file', '--verbose', fixtureSource), /fixture_only at line/);
+  });
+
 test('real released Serena edits symbols, persists memory and confines project/runtime state',
   { skip: !descriptor, timeout: 120000 }, async () => {
     const root = await mkdtemp(join(tmpdir(), 'serena-real-'));

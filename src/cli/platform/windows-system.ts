@@ -58,7 +58,7 @@ export async function routeWindowsStorageRead(request: WindowsRequest, helper: W
     const diagnostic = completeReadRejection(error);
     if (unsupportedAce(diagnostic, paths.length)) return legacy(request);
     if (request.operation === 'assert-private' && diagnostic === 'GESTALT_STORAGE_CHECK_V1 ace error=5 index=0\n')
-      throw new Error('Windows private storage: ACL permits another principal', { cause: error });
+      throw new Error(`Windows private storage: ACL permits another principal (${request.path})`, { cause: error });
     throw new Error(windowsReadFailure(error), { cause: error });
   }
   if (reply.stderr.length !== 0) throw new Error('Windows native storage read produced unexpected diagnostics');
@@ -78,7 +78,8 @@ try {
     $full = $false
     foreach ($rule in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
       if ($rule.AccessControlType -eq 'Allow') {
-        if ($rule.IdentityReference.Value -notin @($sid.Value, 'S-1-5-18')) { throw 'ACL permits another principal' }
+        # Existing user profiles can inherit access for the built-in Administrators group.
+        if ($rule.IdentityReference.Value -notin @($sid.Value, 'S-1-5-18', 'S-1-5-32-544')) { throw 'ACL permits another principal' }
         if ($rule.IdentityReference.Value -eq $sid.Value -and (($rule.FileSystemRights -band 2032127) -eq 2032127)) { $full = $true }
       }
     }
@@ -188,7 +189,11 @@ async function legacyWindowsSystem(request: WindowsRequest): Promise<void> {
   child.stdout.resume();
   await new Promise<void>((resolve, reject) => {
     child.once('error', reject);
-    child.once('close', code => code === 0 ? resolve() : reject(new Error(`Windows private storage: ${error.trim() || `exit ${code}`}`)));
+    child.once('close', code => {
+      if (code === 0) return resolve();
+      const location = request.operation === 'assert-private' || request.operation === 'create-directory' ? ` (${request.path})` : '';
+      reject(new Error(`Windows private storage: ${error.trim() || `exit ${code}`}${location}`));
+    });
   });
 }
 

@@ -174,7 +174,9 @@ static int check_path(struct principals *p, wchar_t *path, int namespace_mode, D
         if (accepted != 1) { *error = accepted < 0 ? p->error : ERROR_ACCESS_DENIED; goto done; }
       }
     } else {
-      if (!EqualSid(sid, p->caller) && !EqualSid(sid, p->system)) { *error = ERROR_ACCESS_DENIED; goto done; }
+      if (!EqualSid(sid, p->caller) && !EqualSid(sid, p->system) && !EqualSid(sid, p->admins)) {
+        *error = ERROR_ACCESS_DENIED; goto done;
+      }
       if (EqualSid(sid, p->caller) && (ace->Mask & 2032127U) == 2032127U) full = 1;
     }
   }

@@ -52,8 +52,10 @@ an error retrieving ACLs; errors never become privacy success. See Apple's
 [ACL API](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man3/acl.3.html).
 Windows uses
 Windows PowerShell 5.1 and .NET Framework APIs to create a protected DACL at
-directory creation and inspect every effective access entry. Only the current
-user and LocalSystem may have allow entries; the owner must be the current user.
+directory creation and inspect access entries. The current user must own the
+file or directory and have a full-control entry. Allow entries are limited to
+the current user, LocalSystem and the built-in Administrators group, including
+entries inherited from the Windows user profile.
 Failure to inspect permissions is a failure, rather than a mode-bit fallback.
 
 Locks use exclusive creation and retained open-file identity. There is no timed

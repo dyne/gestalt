@@ -72,15 +72,18 @@ async function command(bin, name, body) {
   }
 }
 
-async function fixture(t, config = custom, { freshHomes = false, publicUnix = false, freshMarketplace = false } = {}) {
+async function fixture(t, config = custom, { freshHomes = false, publicUnix = false, freshMarketplace = false, inheritedAdministrators = false } = {}) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), 'native setup ü & ')));
   let retained = false;
   t.after(() => retained ? undefined : rm(root, { recursive: true, force: true }));
   const home = path.join(root, 'home ü &'), codex = path.join(home, 'Codex ü &'), gestalt = path.join(home, 'Gestalt ü &');
-  await mkdir(home, { mode: 0o700 });
+  if (inheritedAdministrators) {
+    await NativePrivateStorage.open(home);
+    grantFixtureAccess(home, '*S-1-5-32-544:(OI)(CI)F');
+  } else await mkdir(home, { mode: 0o700 });
   let storage = null;
   if (!freshHomes) {
-    if (publicUnix) {
+    if (publicUnix || inheritedAdministrators) {
       await mkdir(codex, { mode: 0o700 }); await mkdir(gestalt, { mode: 0o700 });
     } else {
       const windowsReadHelper = process.platform === 'win32' ? async () => ownershipHelper : undefined;
@@ -408,7 +411,18 @@ const interval=setInterval(()=>{if(fs.existsSync(${JSON.stringify(release)})){cl
 });
 
 for (const initial of [null, custom]) test(`${compiledBackend} ${initial === null ? 'fresh' : 'custom'} Agents setup ${process.platform === 'darwin' ? 'retains unknown authority and refuses repeat' : 'repeats with stable config and provenance'}`, async t => {
-  const f = await fixture(t, initial);
+  const inheritedAdministrators = process.platform === 'win32' && initial === custom;
+  const f = await fixture(t, initial, { inheritedAdministrators });
+  const profileAcls = new Map();
+  if (inheritedAdministrators) {
+    for (const root of [f.codex, f.gestalt]) {
+      const { acl } = await fixturePermissions(root);
+      assert.equal(acl.administratorsInheritedAllow, true, 'fixture must inherit the Administrators grant');
+      assert.equal(acl.everyoneAllow, false);
+      profileAcls.set(root, acl);
+      await NativePrivateStorage.open(root); // Also exercise the PowerShell adapter without the native helper.
+    }
+  }
   const cacheHome = path.join(f.root, 'cache home');
   const cacheEnvironment = process.platform === 'win32' ? { LOCALAPPDATA: cacheHome } : { XDG_CACHE_HOME: cacheHome };
   const first = await f.run(undefined, cacheEnvironment); assert.equal(first.status, 0, first.stderr);
@@ -444,6 +458,7 @@ for (const initial of [null, custom]) test(`${compiledBackend} ${initial === nul
   assert.deepEqual(retained, []);
   assert.equal(await exists(path.join(f.codex, '.gestalt-manager-setup.lock')), false);
   assert.equal(await exists(path.join(f.codex, '.gestalt-setup.lock')), false);
+  for (const [root, acl] of profileAcls) assert.deepEqual((await fixturePermissions(root)).acl, acl);
   if (process.platform !== 'win32' && initial) assert.equal((await stat(path.join(f.codex, 'config.toml'))).mode & 0o777, 0o640);
 });
 
@@ -519,19 +534,22 @@ test('native setup rejects invalid session context and unsupported options befor
   }
 });
 
+function grantFixtureAccess(file, grant) {
+  // icacls /grant changes only the DACL and works with the ordinary user token.
+  const result = spawnSync(path.join(process.env.SystemRoot, 'System32/icacls.exe'),
+    [file, '/grant', grant, '/Q'], { encoding: 'utf8', shell: false, timeout: 30_000 });
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+}
+
 async function fixturePermissions(file, makePermissive = false) {
   let acl = null;
   if (process.platform === 'win32') {
-    if (makePermissive) {
-      // icacls /grant changes this fixture's DACL only. Set-Acl can request a
-      // SACL write and SeSecurityPrivilege even for a directory we own.
-      const result = spawnSync(path.join(process.env.SystemRoot, 'System32/icacls.exe'),
-        [file, '/grant', '*S-1-1-0:(OI)(CI)RX', '/Q'], { encoding: 'utf8', shell: false, timeout: 30_000 });
-      assert.equal(result.status, 0, result.stderr || result.stdout);
-    }
+    if (makePermissive) grantFixtureAccess(file, '*S-1-1-0:(OI)(CI)RX');
     const script = `$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';$p=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:GESTALT_FIXTURE_ACL_PATH));$acl=(Get-Item -LiteralPath $p).GetAccessControl();
-$everyone=@($acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])|Where-Object {$_.AccessControlType -eq 'Allow' -and $_.IdentityReference.Value -eq 'S-1-1-0'});
-@{owner=$acl.GetOwner([Security.Principal.SecurityIdentifier]).Value;group=$acl.GetGroup([Security.Principal.SecurityIdentifier]).Value;dacl=$acl.GetSecurityDescriptorSddlForm([Security.AccessControl.AccessControlSections]::Access);everyoneAllow=($everyone.Count -gt 0)}|ConvertTo-Json -Compress`;
+$allows=@($acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])|Where-Object {$_.AccessControlType -eq 'Allow'});
+$everyone=@($allows|Where-Object {$_.IdentityReference.Value -eq 'S-1-1-0'});
+$inheritedAdministrators=@($allows|Where-Object {$_.IsInherited -and $_.IdentityReference.Value -eq 'S-1-5-32-544'});
+@{owner=$acl.GetOwner([Security.Principal.SecurityIdentifier]).Value;group=$acl.GetGroup([Security.Principal.SecurityIdentifier]).Value;dacl=$acl.GetSecurityDescriptorSddlForm([Security.AccessControl.AccessControlSections]::Access);everyoneAllow=($everyone.Count -gt 0);administratorsInheritedAllow=($inheritedAdministrators.Count -gt 0)}|ConvertTo-Json -Compress`;
     const result = spawnSync(path.join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'),
       ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')],
       { env: { ...process.env, GESTALT_FIXTURE_ACL_PATH: Buffer.from(file).toString('base64') }, encoding: 'utf8', shell: false, timeout: 30_000 });
@@ -559,6 +577,7 @@ for (const selected of ['codex', 'gestalt']) test(`install/update reject existin
     for (const argv of [['install'], ['update', 'gestalt']]) {
       const result = await f.run(argv);
       assert.notEqual(result.status, 0); assert.match(result.stderr, /Storage is not private|ACL permits another principal/);
+      if (process.platform === 'win32') assert.ok(result.stderr.includes(root), result.stderr);
       assert.equal(await exists(f.log), false, 'no selected/dependency command may run before private-home validation');
       assert.deepEqual(await fixturePermissions(root), permissions, 'existing permissive mode/ACL must remain unchanged');
       assert.deepEqual({ codex: await captureSetupRetention(f.codex), gestalt: await captureSetupRetention(f.gestalt) }, before);

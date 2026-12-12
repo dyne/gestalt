@@ -444,7 +444,8 @@ for (const initial of [null, custom]) test(`${compiledBackend} ${initial === nul
     return;
   }
   const provenance = await f.provenance(), metadata = JSON.parse(provenance);
-  assert.equal(parsed.approval_policy, 'never'); assert.equal(parsed.default_permissions, 'workspace-git');
+  assert.equal(parsed.approval_policy, 'never');
+  assert.equal(parsed.default_permissions, process.platform === 'win32' ? ':workspace' : 'workspace-git');
   assert.equal(parsed.mcp_servers['context-mode'].default_tools_approval_mode, 'approve');
   if (initial) { assert.ok(config.includes('# keep custom model')); assert.equal(parsed.model, 'fixture-custom'); }
   assert.equal(await readFile(path.join(f.codex, 'agents/custom.toml'), 'utf8'), 'model="preserve"\n');

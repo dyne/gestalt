@@ -57,10 +57,17 @@ guidance. See the official
 
 ## Workspace and Git permissions
 
-`gestalt install` and `gestalt update` configure the isolated Codex profile to
-use `workspace-git` by default. This custom permission profile extends Codex's
-workspace policy, keeps workspace `.agents` and `.codex` read-only, and makes
-`.git` writable so development sessions can commit without full host access.
+On Windows, setup selects Codex's built-in `:workspace` permission profile
+and sets `approval_policy = "never"`. This gives `gestalt cli` the workspace-write
+sandbox with no interactive command approvals by default. Operations that
+require broader permissions stay blocked. Check the active approval policy
+and writable roots with `/status`. Selecting Codex's **Ask for approval**
+preset changes the approval policy for that session.
+
+On Linux and macOS, setup selects `workspace-git` by default. Setup also makes
+it available as an optional profile on Windows. This custom permission profile
+extends Codex's workspace policy, keeps workspace `.agents` and `.codex`
+read-only, and makes `.git` writable for development sessions.
 It also grants read-only access (including directory traversal and executable
 use, but no writes) to `CODEX_HOME`, `GESTALT_HOME`, `~/.agents`, `~/.local`,
 and `~/.config`. This includes the default `~/.codex-gestalt`, `~/.gestalt`, and
@@ -74,9 +81,10 @@ The manager migrates the dedicated profile away from legacy `sandbox_mode` and
 Gestalt Mobile selects `workspace-git` for new Codex sessions by default and
 sends it to app-server as a named permission profile.
 
-Setup creates ccache's standard cache directory when needed and grants write
-access to it. This includes an existing legacy `~/.ccache` directory or the platform
-default, with support for an absolute `XDG_CACHE_HOME` on Unix. Setup also grants
+Setup creates ccache's standard cache directory when needed and grants
+`workspace-git` write access to it. This includes an existing legacy
+`~/.ccache` directory or the platform default, with support for an absolute
+`XDG_CACHE_HOME` on Unix. Setup also grants
 write access to the `ccache-tmp` subdirectory of an absolute `XDG_RUNTIME_DIR`
 on Unix. If you set custom `CCACHE_DIR` or `CCACHE_TEMPDIR` values, point them
 inside the workspace or another writable directory.

@@ -1,0 +1,29 @@
+name: Windows Codex onboarding probe
+
+on:
+  push:
+    branches: [diagnostics/windows-codex-onboarding]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 25.6.1
+      - run: npm ci
+      - run: npm run build:ownership
+      - run: npm install --prefix .codex-fixture --ignore-scripts --no-audit --no-fund @openai/codex@0.177.3
+      - run: node tests/windows-onboarding-probe.mjs .codex-fixture/node_modules/@openai/codex/bin/codex.js
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: windows-onboarding-probe
+          path: onboarding-evidence/

@@ -176,6 +176,10 @@ if (process.platform === 'win32') test('compiled Windows manager installs Serena
     send({ method: 'notifications/initialized' });
     send({ id: 2, method: 'tools/list', params: {} });
     assert.ok((await response(2)).result.tools.some(tool => tool.name === 'get_symbols_overview'));
+    send({ id: 3, method: 'tools/call', params: { name: 'get_symbols_overview', arguments: { relative_path: 'sample.py' } } });
+    const symbols = (await response(3)).result;
+    assert.ok(symbols && !symbols.isError, diagnostics);
+    assert.match(symbols.content.find(item => item.type === 'text')?.text ?? '', /\bhello\b/);
     child.stdin.end();
     assert.deepEqual(await closed, [0, null], diagnostics);
   } finally {

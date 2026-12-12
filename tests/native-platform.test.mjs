@@ -409,11 +409,16 @@ test('Windows rejects drive-relative/device/ADS paths and accepts canonical case
 test('Windows ACL validation rejects another principal while preserving an existing home', { skip: !windows }, async t => {
   const { directory, storage, managed } = await fixture(t);
   await storage.assertPrivate(managed, 'directory');
-  const exposed = path.join(directory, 'exposed'); await mkdir(exposed);
+  const exposed = path.join(directory, 'exposed');
+  await NativePrivateStorage.open(exposed);
   await writeFile(path.join(exposed, 'unmanaged'), 'retain');
-  await assert.rejects(NativePrivateStorage.open(exposed), /ACL|owner|control/);
+  const grant = spawnSync(path.join(process.env.SystemRoot, 'System32/icacls.exe'),
+    [exposed, '/grant', '*S-1-1-0:(OI)(CI)RX', '/Q'], { encoding: 'utf8', shell: false, timeout: 30_000 });
+  assert.ifError(grant.error);
+  assert.equal(grant.status, 0, grant.stderr || grant.stdout);
+  await assert.rejects(NativePrivateStorage.open(exposed), /ACL permits another principal/);
   assert.equal(await readFile(path.join(exposed, 'unmanaged'), 'utf8'), 'retain');
-  await assert.rejects(windowsSystem({ operation: 'assert-private', path: exposed }), /ACL|owner|control/);
+  await assert.rejects(windowsSystem({ operation: 'assert-private', path: exposed }), /ACL permits another principal/);
 });
 
 test('Windows named-pipe client checks the same handle ACL and complete server identity before binary protocol', { skip: !windows, timeout: 120000 }, async t => {

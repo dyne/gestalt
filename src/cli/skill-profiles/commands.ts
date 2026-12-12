@@ -51,7 +51,7 @@ export async function prepareProfileLaunch(invocation: CommandInvocation, stream
     while (true) {
       const choice = await pickProfile(await ports.list());
       if (!choice) return undefined;
-      if (choice.kind === 'manage') { await editProfiles(ports, 'inline'); continue; }
+      if (choice.kind === 'manage') { await editProfiles(ports); continue; }
       profile = choice.kind === 'profile' ? choice.profile : undefined;
       break;
     }

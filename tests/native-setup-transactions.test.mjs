@@ -445,7 +445,7 @@ for (const initial of [null, custom]) test(`${compiledBackend} ${initial === nul
   }
   const provenance = await f.provenance(), metadata = JSON.parse(provenance);
   assert.equal(parsed.approval_policy, 'never');
-  assert.equal(parsed.default_permissions, process.platform === 'win32' ? ':workspace' : 'workspace-git');
+  assert.equal(parsed.default_permissions, 'workspace-git');
   assert.equal(parsed.mcp_servers['context-mode'].default_tools_approval_mode, 'approve');
   if (initial) { assert.ok(config.includes('# keep custom model')); assert.equal(parsed.model, 'fixture-custom'); }
   assert.equal(await readFile(path.join(f.codex, 'agents/custom.toml'), 'utf8'), 'model="preserve"\n');
@@ -582,7 +582,7 @@ catch [Security.Principal.IdentityNotMappedException] { }
       return;
     }
     assert.match(groupSid, /^S-1-5-21-/);
-    const f = await fixture(t);
+    const f = await fixture(t, 'default_permissions = ":workspace"\n' + custom);
     const child = path.join(f.gestalt, 'keep.txt');
     await writeFile(child, 'keep existing Gestalt data\n');
     const before = new Map();
@@ -611,7 +611,10 @@ catch [Security.Principal.IdentityNotMappedException] { }
     }
     assert.ok(!(await fixturePermissions(child)).acl.dacl.includes(groupSid), 'the inherited grant must also be gone');
     assert.equal(await readFile(child, 'utf8'), 'keep existing Gestalt data\n');
-    assert.equal(parse(await f.config()).model, 'fixture-custom');
+    const config = parse(await f.config());
+    assert.equal(config.default_permissions, 'workspace-git');
+    assert.equal(config.approval_policy, 'never');
+    assert.equal(config.model, 'fixture-custom');
     assert.equal(await readFile(path.join(f.codex, 'AGENTS.md'), 'utf8'), 'user instructions\n');
   });
 

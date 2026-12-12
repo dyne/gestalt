@@ -57,24 +57,17 @@ guidance. See the official
 
 ## Workspace and Git permissions
 
-On Windows, setup selects Codex's built-in `:workspace` permission profile
-and sets `approval_policy = "never"`. This gives `gestalt cli` the workspace-write
-sandbox with no interactive command approvals by default. Operations that
-require broader permissions stay blocked. Check the active approval policy
-and writable roots with `/status`. Selecting Codex's **Ask for approval**
-preset changes the approval policy for that session.
-
-On Linux and macOS, setup selects `workspace-git` by default. Setup also makes
-it available as an optional profile on Windows. This custom permission profile
-extends Codex's workspace policy, keeps workspace `.agents` and `.codex`
-read-only, and makes `.git` writable for development sessions.
+Setup selects `workspace-git` on Windows, Linux, and macOS. The profile extends
+Codex's workspace sandbox, keeps workspace `.agents` and `.codex` read-only,
+and makes `.git` writable so development sessions can branch and commit.
 It also grants read-only access (including directory traversal and executable
 use, but no writes) to `CODEX_HOME`, `GESTALT_HOME`, `~/.agents`, `~/.local`,
 and `~/.config`. This includes the default `~/.codex-gestalt`, `~/.gestalt`, and
 `~/.agents` locations. The profile defaults to `approval_policy = "never"`
 and pairs it with `default_tools_approval_mode = "approve"` for apps, configured
 MCP servers, and plugin MCP overrides. Explicit server defaults and per-tool
-approval rules are preserved. Tool approval does not change sandbox permissions.
+approval rules are preserved. Check the active approval policy and writable
+roots with `/status`.
 
 The manager migrates the dedicated profile away from legacy `sandbox_mode` and
 `sandbox_workspace_write` settings while preserving unrelated configuration.

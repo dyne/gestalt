@@ -1,15 +1,93 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { chmod, lstat, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { Writable } from 'node:stream';
 import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { TerminalSimulator } from 'tuiuiu.js/testing';
 import { setupPaths } from '../src/cli/setup/context.ts';
 import { checkSkillProfileDirectories } from '../src/cli/skill-profiles/directories.ts';
 import { FileSkillProfiles } from '../src/cli/skill-profiles/store.ts';
 import { skillCatalog } from '../src/cli/skill-profiles/catalog.ts';
 import { skillLaunchOptions } from '../src/cli/skill-profiles/launch-options.ts';
 import { profileSkillRules, reconcileSkills } from '../src/cli/skill-profiles/model.ts';
+import { editProfiles } from '../src/cli/skill-profiles/tui.ts';
 import { parseProfileYaml, serializeProfileYaml } from '../src/cli/skill-profiles/yaml.ts';
+
+for (const [columns, rows] of [[80, 24], [52, 16]]) test(`the skill editor toggles, filters, and saves profiles at ${columns}×${rows}`, { timeout: 8000 }, async t => {
+  const terminal = new TerminalSimulator(columns, rows);
+  const stdin = Object.assign(new EventEmitter(), { isTTY: true, isRaw: false,
+    setRawMode(value) { this.isRaw = value; return this; }, pause() {}, resume() {}, setEncoding() {} });
+  const stdout = Object.assign(new Writable({ write(bytes, _encoding, done) {
+    terminal.write(bytes.toString());
+    done();
+  } }), { columns, rows, isTTY: true, getColorDepth: () => 24, hasColors: () => true });
+  t.mock.getter(process, 'stdin', () => stdin);
+  t.mock.getter(process, 'stdout', () => stdout);
+  const profiles = new Map();
+  const skills = [
+    { name: 'Atlas', path: path.resolve('atlas/SKILL.md'), enabled: false },
+    { name: 'Compass', path: path.resolve('compass/SKILL.md'), enabled: true },
+  ];
+  const editor = editProfiles({ list: async () => ({ profiles: [...profiles.values()], warnings: [] }),
+    discover: async () => ({ skills, warnings: [] }), defaults: async () => undefined,
+    save: async profile => { profiles.set(profile.name, profile); }, delete: async name => profiles.delete(name) });
+  const press = key => stdin.emit('data', Buffer.from(key));
+  async function frame(pattern) {
+    for (let attempt = 0; attempt < 50; attempt++) {
+      const screen = terminal.getScreenString();
+      if (pattern.test(screen)) return screen;
+      await delay(20);
+    }
+    assert.match(terminal.getScreenString(), pattern);
+  }
+  try {
+    await frame(/› \[ \] Atlas/);
+    press(' ');
+    await frame(/› \[x\] Atlas/);
+    press('\x1b[B');
+    await frame(/› \[x\] Compass/);
+    press(' ');
+    await frame(/› \[ \] Compass/);
+    assert.equal(profiles.size, 0);
+
+    press('/');
+    await frame(/Filter skills/);
+    press('compass');
+    press('\r');
+    assert.doesNotMatch(await frame(/Filter: compass/), /Atlas/);
+    press('\x13');
+    await frame(/Save as/);
+    press('team');
+    press('\r');
+    assert.match(await frame(/Saved team\./), /Space Toggle/);
+    assert.deepEqual(profiles.get('team').skills, [{ ...skills[0], enabled: true }, { ...skills[1], enabled: false }]);
+
+    press('\x1b');
+    await frame(/› \[x\] Atlas/);
+    press('\x0f');
+    await frame(/› team/);
+    press('\x1b[A');
+    await frame(/› New profile/);
+    press('\r');
+    await frame(/› \[ \] Atlas/);
+    press('\x0f');
+    await frame(/› New profile/);
+    press('\x1b[B');
+    await frame(/› team/);
+    press('\r');
+    await frame(/› \[x\] Atlas/);
+    press(' ');
+    await frame(/› \[ \] Atlas/);
+    press('\x13');
+    await frame(/Saved team\./);
+    assert.deepEqual(profiles.get('team').skills.map(skill => skill.enabled), [false, false]);
+    press('\x1b');
+    await editor;
+  } finally { press('\x03'); }
+});
 
 test('Mobile v1 and v2 YAML round-trip without losing browser consent or disabled skills', () => {
   const skill = { name: 'calendar', path: path.resolve('skills/calendar/SKILL.md'), enabled: false };

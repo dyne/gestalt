@@ -34,10 +34,10 @@ export type PickerChoice = { kind: 'none' | 'manage' } | { kind: 'profile'; prof
 
 type MenuRow = { value: string; label: string; group?: string; color?: string; disabled?: boolean; description?: string };
 type MenuProps = ComponentKeyProps & { rows: readonly MenuRow[]; limit: number; enabled?: boolean; initial?: string;
-  submit(value: string): void; cancel(): void };
+  submit(value: string): void; space?(value: string): void; cancel(): void };
 
 /** A windowed menu whose Enter action follows the highlighted row. */
-const ProfileMenu = component('ProfileMenu', ({ rows, limit, enabled = true, initial, submit, cancel }: MenuProps) => {
+const ProfileMenu = component('ProfileMenu', ({ rows, limit, enabled = true, initial, submit, space = submit, cancel }: MenuProps) => {
   const [highlight, setHighlight] = useState(initial);
   const activeRow = () => rows.find(row => row.value === highlight() && !row.disabled) ?? rows.find(row => !row.disabled);
   const active = activeRow();
@@ -49,12 +49,22 @@ const ProfileMenu = component('ProfileMenu', ({ rows, limit, enabled = true, ini
       if (!row.disabled) { setHighlight(row.value); return; }
     }
   }
-  useShortcut(['up', 'k'], () => move(-1), { isActive: enabled });
-  useShortcut(['down', 'j'], () => move(1), { isActive: enabled });
-  useShortcut(['enter', 'space'], () => { const current = activeRow(); if (current) submit(current.value); }, { isActive: enabled });
   useInteraction(event => {
-    if (event.type === 'key' && event.key.native.escape) { cancel(); return true; }
-    return false;
+    if (event.type !== 'key' || event.key.phase === 'release') return false;
+    const { name, modifiers, text } = event.key;
+    if (modifiers.ctrl || modifiers.alt || modifiers.meta) return false;
+    const current = activeRow();
+    // The shortcut matcher trims Space from the key name. Use the actual text.
+    if (text === ' ') { if (current) space(current.value); return true; }
+    switch (name) {
+      case 'arrowup': case 'k': move(-1); return true;
+      case 'arrowdown': case 'j': move(1); return true;
+      case 'home': setHighlight(rows.find(row => !row.disabled)?.value); return true;
+      case 'end': setHighlight(rows.findLast(row => !row.disabled)?.value); return true;
+      case 'enter': if (current) submit(current.value); return true;
+      case 'escape': cancel(); return true;
+      default: return false;
+    }
   }, undefined, enabled);
   const start = Math.max(0, Math.min(index - Math.floor(limit / 2), rows.length - limit));
   const visible = rows.slice(start, start + limit);
@@ -92,18 +102,17 @@ export async function pickProfile(list: ProfileList): Promise<PickerChoice | und
 type Draft = {
   selected: string;
   empty: boolean;
-  name: string;
   skills: ReturnType<typeof reconcileSkills>['skills'];
   missing: SkillEntry[];
   browser: boolean | undefined;
 };
 
 function draftFor(catalog: Catalog, profile?: SkillProfile, selected = '', empty = false): Draft {
-  return { selected, empty, name: selected, ...reconcileSkills(catalog.skills, empty ? [] : profile?.skills), browser: empty ? undefined : profile?.browser };
+  return { selected, empty, ...reconcileSkills(catalog.skills, empty ? [] : profile?.skills), browser: empty ? undefined : profile?.browser };
 }
 
 /** Edit the complete skill selection with the same fields and actions as Mobile. */
-export async function editProfiles(ports: EditorPorts, screen: ScreenMode = 'alternate'): Promise<void> {
+export async function editProfiles(ports: EditorPorts): Promise<void> {
   let [list, catalog, defaults] = await Promise.all([ports.list(), ports.discover(), ports.defaults()]);
   let app: AppHandle;
   const Editor = component('SkillProfileEditor', () => {
@@ -111,7 +120,9 @@ export async function editProfiles(ports: EditorPorts, screen: ScreenMode = 'alt
     const { columns, rows } = useTerminalSize();
     const [draft, setDraft] = useState(draftFor(catalog, defaults));
     const [status, setStatus] = useState('');
-    const [detail, setDetail] = useState<CatalogSkill | undefined>(undefined);
+    const [filter, setFilter] = useState('');
+    const [detail, setDetail] = useState<string | undefined>(undefined);
+    const [changed, setChanged] = useState(false);
     const [busy, setBusy] = useState(false);
     const [dialog, setDialog] = useState<{ title: string; choices: readonly string[]; initial: string;
       resolve(value: string | undefined): void } | undefined>(undefined);
@@ -120,38 +131,65 @@ export async function editProfiles(ports: EditorPorts, screen: ScreenMode = 'alt
     });
     const confirm = async (title: string) => await choose(title, ['Cancel', 'Confirm']) === 'Confirm';
     const current = draft();
-    const replacing = list.profiles.some(profile => profile.name === current.name);
+    function updateDraft(next: Draft) {
+      setDraft(next);
+      setChanged(true);
+      setStatus('');
+    }
+    function toggle(value: string) {
+      if (busy()) return;
+      const active = draft();
+      if (value === 'browser') {
+        updateDraft({ ...active, browser: !active.browser });
+      } else if (value.startsWith('s:')) {
+        const index = Number(value.slice(2));
+        updateDraft({ ...active, skills: active.skills.map((skill, i) =>
+          i === index ? { ...skill, enabled: !skill.enabled } : skill) });
+      }
+    }
     async function action(value: string) {
       if (busy()) return;
+      if (value === 'browser') { toggle(value); return; }
+      if (value.startsWith('s:')) {
+        const path = draft().skills[Number(value.slice(2))]?.path;
+        setDetail(detail() === path ? undefined : path);
+        return;
+      }
       setBusy(true);
       const active = draft();
       try {
         switch (value) {
           case 'profile': {
-            const choice = await choose('Skill profile', ['New profile', ...list.profiles.map(profile => profile.name), 'None'],
-              active.selected || (active.empty ? 'None' : 'New profile'));
+            const emptyProfile = 'Start with no skills';
+            const choice = await choose('Open or create a profile', ['New profile', ...list.profiles.map(profile => profile.name), emptyProfile],
+              active.selected || (active.empty ? emptyProfile : 'New profile'));
             if (!choice) return;
             const selected = list.profiles.find(profile => profile.name === choice);
-            setDraft(draftFor(catalog, selected ?? defaults, selected?.name, choice === 'None'));
+            if (selected && selected.name === active.selected) return;
+            setDraft(draftFor(catalog, selected ?? defaults, selected?.name, choice === emptyProfile));
+            setDetail(undefined);
+            setFilter('');
+            setChanged(false);
+            setStatus('');
+            break;
+          }
+          case 'filter': {
+            const query = await app.prompts.input('Filter skills', { default: filter() });
+            setFilter(query.trim());
             setDetail(undefined);
             break;
           }
-          case 'name': {
-            const name = await app.prompts.input('Save as', { default: active.name, validate: value => {
+          case 'save-as': case 'save': {
+            const name = value === 'save' && active.selected ? active.selected : profileName(await app.prompts.input('Save as', { default: active.selected, validate: value => {
               try { profileName(value); return true; } catch (error) { return message(error); }
-            } });
-            setDraft({ ...active, name: profileName(name) });
-            break;
-          }
-          case 'browser': setDraft({ ...active, browser: !active.browser }); break;
-          case 'save': {
-            const name = profileName(active.name || await app.prompts.input('Save as'));
+            } }));
             if (name !== active.selected && list.profiles.some(profile => profile.name === name) &&
                 !await confirm(`Replace ${name}?`)) return;
             await ports.save({ name, skills: [...active.skills, ...active.missing],
               ...(active.browser !== undefined ? { browser: active.browser } : {}) });
             list = await ports.list();
-            setDraft({ ...active, selected: name, name, empty: false });
+            setDraft({ ...active, selected: name, empty: false });
+            setChanged(false);
             setStatus(`Saved ${name}.`);
             break;
           }
@@ -161,13 +199,15 @@ export async function editProfiles(ports: EditorPorts, screen: ScreenMode = 'alt
               list = await ports.list();
               setDraft(draftFor(catalog, defaults));
               setDetail(undefined);
+              setFilter('');
+              setChanged(false);
               setStatus(`Deleted ${active.selected}.`);
             }
             break;
           case 'refresh': {
             const next = await ports.discover();
             const baseline = draftFor(catalog, defaults);
-            const selection = active.selected || active.name || active.skills.some((skill, index) =>
+            const selection = active.selected || active.skills.some((skill, index) =>
               skill.enabled !== baseline.skills[index]?.enabled) || active.missing.length !== baseline.missing.length
               ? [...active.skills, ...active.missing] : active.empty ? [] : defaults?.skills;
             catalog = next;
@@ -176,65 +216,70 @@ export async function editProfiles(ports: EditorPorts, screen: ScreenMode = 'alt
             setStatus('Refreshed skills.');
             break;
           }
-          default: {
-            const skillIndex = Number(value.slice(2));
-            if (value.startsWith('m:')) {
-              setDraft({ ...active, missing: active.missing.filter((_skill, index) => index !== skillIndex) });
-            } else {
-              const skill = active.skills[skillIndex];
-              if (!skill) return;
-              setDetail(skill);
-              const toggle = skill.enabled ? 'Disable skill' : 'Enable skill';
-              if (await choose(safeText(skill.displayName ?? skill.name), [toggle, 'Back']) !== toggle) return;
-              const updated = { ...skill, enabled: !skill.enabled };
-              setDetail(updated);
-              setDraft({ ...active, skills: active.skills.map((item, index) => index === skillIndex ? updated : item) });
-            }
-          }
+          default:
+            if (value.startsWith('m:')) updateDraft({ ...active,
+              missing: active.missing.filter((_skill, index) => index !== Number(value.slice(2))) });
         }
       } catch (error) {
         if (!(error instanceof PromptCancelledError)) setStatus(message(error));
       } finally { setBusy(false); }
     }
     useShortcut('ctrl+s', () => action('save'));
+    useShortcut('ctrl+o', () => action('profile'));
     useShortcut('ctrl+r', () => action('refresh'));
-    const selected = detail();
+    useShortcut('/', () => action('filter'));
+    const selected = current.skills.find(skill => skill.path === detail());
+    const query = filter().toLowerCase();
+    const skillRows = current.skills.flatMap((skill, index): MenuRow[] => {
+      if (query && ![skill.name, skill.displayName, skill.shortDescription, skill.description]
+        .some(value => value?.toLowerCase().includes(query))) return [];
+      return [{ value: `s:${index}`, group: 'Skills',
+        label: `${skill.enabled ? '[x]' : '[ ]'} ${safeText(skill.displayName ?? skill.name)}${skill.verified ? ' · Gestalt verified' : ''}`,
+        ...(skill.shortDescription ? { description: safeText(skill.shortDescription) } : {}),
+      }];
+    });
     const warning = [...list.warnings, ...catalog.warnings][0];
     const currentDialog = dialog();
-    const rowsBelow = selected && rows >= 20 ? 17 : 12;
-    return Panel({ title: 'Manage skill profiles', borderStyle: 'round', borderColor: border, paddingX: 1 },
-      Text({ color: accent }, `${current.skills.filter(skill => skill.enabled).length} of ${current.skills.length} skills enabled`),
+    const showDetail = selected && rows >= 20;
+    const rowsBelow = showDetail ? 17 : 12;
+    const profileLabel = current.selected || (current.empty ? 'Empty profile' : 'New profile');
+    return Panel({ title: 'Manage skill profiles', borderStyle: 'round', borderColor: border, padding: 0, paddingX: 1 },
+      Text({ bold: true, wrap: 'truncate' }, `${profileLabel} · ${current.skills.filter(skill => skill.enabled).length} of ${current.skills.length} skills enabled${changed() ? ' · Unsaved changes' : ''}`),
       currentDialog ? Panel({ title: currentDialog.title, borderStyle: 'single', borderColor: accent, paddingX: 1 },
         ProfileMenu({ key: 'dialog', initial: currentDialog.initial, limit: Math.max(2, rows - 17),
           rows: currentDialog.choices.map(value => ({ value, label: value })),
           submit: value => currentDialog.resolve(value), cancel: () => currentDialog.resolve(undefined) }))
-      : ProfileMenu({ key: 'editor-controls', enabled: !busy(), limit: Math.max(3, rows - rowsBelow),
+      : ProfileMenu({ key: `editor-controls:${current.selected}:${filter()}`, enabled: !busy(), limit: Math.max(2, rows - rowsBelow),
         rows: [
-          { value: 'profile', label: `Skill profile  ${current.selected || (current.empty ? 'None' : 'New profile')}`, group: 'Profile' },
-          { value: 'name', label: `Save as        ${current.name || 'Enter a name'}` },
-          { value: 'browser', label: `${current.browser ? '[x]' : '[ ]'} Browser access (Playwright)`,
-            description: current.browser ? 'Configured · runtime availability depends on the host' : 'Off' },
-          { value: 'save', label: replacing ? 'Save profile · replace' : 'Save profile · create' },
-          { value: 'delete', label: 'Delete profile', disabled: !current.selected },
-          { value: 'refresh', label: 'Refresh skills' },
+          ...skillRows,
+          ...(skillRows.length ? [] : [{ value: ':no-skills', label: query ? 'No matching skills' : 'No skills found', group: 'Skills', disabled: true }]),
           ...current.missing.map((skill, index) => ({ value: `m:${index}`, label: `Remove ${safeText(skill.name)} · missing`,
             group: 'Missing skills', color: 'yellow', description: safeText(skill.path) })),
-          ...current.skills.map((skill, index) => ({ value: `s:${index}`, group: 'Skills',
-            label: `${skill.enabled ? '[x]' : '[ ]'} ${safeText(skill.displayName ?? skill.name)}${skill.verified ? ' · Gestalt verified' : ''}`,
-            ...(/^#[a-f0-9]{6}$/i.test(skill.brandColor ?? '') && columns > 60 ? { color: skill.brandColor } : {}),
-          })),
+          { value: 'profile', label: 'Open or create a profile', group: 'Profile actions' },
+          ...(current.selected ? [{ value: 'save-as', label: 'Save as…' }] : []),
+          { value: 'browser', label: `${current.browser ? '[x]' : '[ ]'} Browser access (Playwright)`,
+            description: current.browser ? 'Configured · runtime availability depends on the host' : 'Off' },
+          { value: 'save', label: current.selected ? 'Save changes' : 'Save new profile' },
+          { value: 'delete', label: 'Delete profile', disabled: !current.selected },
+          { value: 'refresh', label: 'Refresh skills' },
         ],
-        submit: value => { void action(value); }, cancel: () => exit(),
+        submit: value => { void action(value); }, space: toggle,
+        cancel: () => { if (filter()) setFilter(''); else exit(); },
       }),
-      ...(selected && rows >= 20 ? [Box({ flexDirection: 'column', borderStyle: 'single', borderColor: accent, paddingX: 1 },
+      ...(showDetail ? [Box({ flexDirection: 'column' },
         Text({ bold: true, wrap: 'truncate' }, safeText(selected.displayName ?? selected.name), selected.enabled ? ' · Enabled' : ' · Disabled'),
         Text({ wrap: 'truncate' }, safeText(selected.description ?? '')),
         ...(selected.shortDescription ? [Text({ wrap: 'truncate' }, safeText(selected.shortDescription))] : []),
         Text({ dim: true, wrap: 'truncate' }, safeText(selected.path)),
         ...(selected.dependencies?.length ? [Text({ wrap: 'truncate' }, safeText(selected.dependencies.map(tool =>
           `${tool.type}: ${tool.value}${tool.description ? ` – ${tool.description}` : ''}`).join(' · ')))] : []))] : []),
+      ...(filter() && !currentDialog ? [Text({ dim: true, wrap: 'truncate' },
+        `Filter: ${safeText(filter())} · ${skillRows.length} ${skillRows.length === 1 ? 'match' : 'matches'}`)] : []),
       ...(status() || warning ? [Text({ color: warning && !status() ? 'yellow' : accent, wrap: 'truncate' }, status() || safeText(warning!))] : []),
-      instructions('↑ ↓  Move    Enter  Edit / Toggle    Ctrl+S  Save    Ctrl+R  Refresh    Esc  Back'));
+      ...(currentDialog ? [instructions('↑ ↓ Move   Enter Choose   Esc Cancel')] : [
+        instructions(columns >= 57 ? '↑ ↓ Move   Space Toggle   Enter Open   / Filter' : '↑ ↓ Move   Space Toggle   / Filter'),
+        instructions(`Ctrl+S Save   Ctrl+O Profiles   Esc ${filter() ? 'Clear filter' : changed() ? 'Discard' : 'Back'}`),
+      ]));
   });
-  await runTui(() => Editor({ key: 'editor' }), screen, mounted => { app = mounted; });
+  await runTui(() => Editor({ key: 'editor' }), 'alternate', mounted => { app = mounted; });
 }

@@ -37,11 +37,17 @@ running Gestalt on Windows.
 | `gestalt skills install` | Install or reconcile only the optional Dyne.org collection |
 | `gestalt skills update` | Update only the collection, preserving profiles and unrelated skills |
 | `gestalt skills status [--json]` | Read collection version, revision, integrity and recovery action |
+| `gestalt skill-profiles` | Create or edit skill profiles for the current workspace |
 | `gestalt skills-export [ARCHIVE]` | Export installed skills and skill profiles to a portable `.tar.gz` archive |
 | `gestalt skills-import ARCHIVE` | Merge a validated skills archive into this installation |
 | `gestalt scratch --help` | List the read-only inspection and explicit offline recovery commands |
 | `gestalt clean [--cwd ROOT] [--apply]` | Preview or remove old temporary data on Linux |
 | `gestalt help` | Print command help |
+
+Open **Manage skill profiles** from the startup picker or run `gestalt skill-profiles`.
+Use the arrow keys to move, **Space** to toggle a skill, and **/** to filter by
+skill name or description. **Ctrl+O** switches profiles and **Ctrl+S** saves.
+The first save asks for a profile name.
 
 Source walkers can read `gestalt source-excludes` once and prune matching
 directories before descent. Match literal path components at any depth.

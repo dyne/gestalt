@@ -232,6 +232,31 @@ test('an automatic Agents failure fails npm installation and supplies a recovery
   assert.equal((await readFile(f.log, 'utf8')).split('\n').filter(Boolean).length, 1);
 });
 
+test('Windows npm postinstall keeps stdin closed for setup and the version report', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'gestalt postinstall '));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const postinstall = join(root, 'postinstall.mjs');
+  await copyFile(join(repository, 'npm/postinstall.mjs'), postinstall);
+  await mkdir(join(root, 'bin'));
+  await writeFile(join(root, 'package.json'), '{"type":"module"}');
+  await writeFile(join(root, 'bin/gestalt'), `
+let stdin = '';
+for await (const chunk of process.stdin) stdin += chunk;
+console.log(JSON.stringify({ argv: process.argv.slice(2), stdin }));
+`);
+  const program = `Object.defineProperty(process, 'platform', { value: 'win32' }); await import('./postinstall.mjs');`;
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', program], {
+    cwd: root, env: { ...process.env, npm_config_global: 'true' },
+    encoding: 'utf8', input: 'input from npm', timeout: 10_000,
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.stdout.trim().split(/\r?\n/).map(line => JSON.parse(line)), [
+    { argv: ['agents', 'install'], stdin: '' },
+    { argv: ['version'], stdin: '' },
+  ]);
+});
+
 test('disabling lifecycle scripts leaves setup explicit and the installed command usable', async t => {
   const f = await agentsBootstrap(t);
   await f.install({}, ['--ignore-scripts']);

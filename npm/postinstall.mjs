@@ -13,7 +13,10 @@ for (const key of Object.keys(environment)) {
 environment.npm_config_global = 'false';
 
 function run(...args) {
-  return spawnSync(process.execPath, [manager, ...args], { env: environment, stdio: 'inherit' });
+  // Windows postinstall is noninteractive. Keep a delegated console read
+  // from holding the process open after setup, while streaming its output.
+  const stdio = process.platform === 'win32' ? ['ignore', 'inherit', 'inherit'] : 'inherit';
+  return spawnSync(process.execPath, [manager, ...args], { env: environment, stdio });
 }
 
 // Only global installs provision Agents. Local dependency installs just report.

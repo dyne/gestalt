@@ -5,6 +5,7 @@ import { scratchHandler, scratchHookHandler } from './scratch.ts';
 import { appServerHandler } from './app-server.ts';
 import { cliHandler } from './cli.ts';
 import { mobileHostSupport } from '../setup/mobile.ts';
+import { windowsSerenaHandler } from './serena/windows.ts';
 import type { RuntimeTerminal } from './commands.ts';
 import type { CommandHandler } from '../contracts.ts';
 
@@ -35,7 +36,8 @@ export function createRuntimeHandlers(metadata: CliMetadata, terminal?: RuntimeT
       return 1;
     },
     cli: cliHandler(false, undefined, terminal), '__cli-owned': cliHandler(true, undefined, terminal),
-    serena: deferredTool('serena'), playwright: deferredTool('playwright'),
+    serena: process.platform === 'win32' ? windowsSerenaHandler(metadata, ownershipHelper) : deferredTool('serena'),
+    playwright: deferredTool('playwright'),
     mobile: async (invocation, streams) => {
       // The selected Mobile owner must supply its host-side/native lifecycle
       // boundary in L7. Never run the whole filesystem owner in a mapped Linux

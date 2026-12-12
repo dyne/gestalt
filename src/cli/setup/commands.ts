@@ -10,6 +10,7 @@ import { restartWorker, scheduleRestart } from './restart.ts';
 import { scratchEnvironment } from './scratch-context.mjs';
 import { manageSkills } from '../runtime/skills-owner.mjs';
 import { DiagnosticContext, doctor, version } from '../runtime/diagnostics.ts';
+import { installWindowsSerena } from '../runtime/serena/windows-install.ts';
 
 export type UpdateComponent = typeof updateComponents[number];
 export interface UpdateOptions { readonly component: UpdateComponent; readonly extra: boolean; readonly help: boolean }
@@ -61,7 +62,13 @@ const defaults: SetupOperations = {
     finally { unlisten(); }
   },
   mobile: context => installMobile(context), manager: updateManager,
-  component: async (_context, component) => { throw new Error(`native ${component} update is not available in this development artifact`); },
+  component: async (context, component) => {
+    if (process.platform !== 'win32' || component !== 'serena')
+      throw new Error(`native ${component} update is not available in this development artifact`);
+    const unlisten = context.listen();
+    try { await installWindowsSerena(context, 'latest'); }
+    finally { unlisten(); }
+  },
   diagnostics: runUpdateDiagnostics,
 };
 
@@ -100,8 +107,8 @@ async function optionalMobile(context: SetupContext, operations: SetupOperations
   await context.log(`Mobile omitted: ${support.prerequisite}; Gestalt CLI and Agents remain available`);
   return false;
 }
-async function deferredOmission(context: SetupContext, component: 'serena' | 'playwright', platform: NodeJS.Platform): Promise<void> {
-  await context.log(`${component === 'serena' ? 'Serena' : 'Playwright'} omitted: ${deferredSelection(component, platform)}`);
+function deferredPlaywright(context: SetupContext, platform: NodeJS.Platform): Promise<void> {
+  return context.log(`Playwright omitted: ${deferredSelection('playwright', platform)}`);
 }
 
 // Platform is an internal composition input, never a CLI/environment override.
@@ -112,15 +119,17 @@ export async function runInstall(context: SetupContext, extra: boolean, operatio
   await operations.skills(context, 'install');
   await operations.agents(context, 'install', extra);
   const mobile = await optionalMobile(context, operations, platform);
-  if (platform === 'win32') for (const component of ['serena', 'playwright'] as const)
-    await deferredOmission(context, component, platform);
+  if (platform === 'win32') {
+    await context.log('Serena is optional; use gestalt serena install');
+    await deferredPlaywright(context, platform);
+  }
   await context.log(mobile === false ? "installation complete; run 'gestalt doctor', then 'gestalt cli'"
     : "installation complete; run 'gestalt doctor', then 'gestalt cli' or 'gestalt mobile'");
 }
 
 export async function runUpdate(context: SetupContext, options: UpdateOptions, originalArgv: readonly string[],
   resumed: boolean, operations: SetupOperations = defaults, platform: NodeJS.Platform = process.platform): Promise<boolean> {
-  requireSelection(options.component, platform);
+  if (options.component !== 'serena') requireSelection(options.component, platform);
   if (options.component === 'mobile') {
     await operations.mobile(context);
     await context.log('update complete (mobile)');
@@ -143,7 +152,10 @@ export async function runUpdate(context: SetupContext, options: UpdateOptions, o
   }
   for (const component of ['serena', 'playwright'] as const) {
     if (platform === 'win32') {
-      if (options.component === 'all') await deferredOmission(context, component, platform);
+      if (component === 'serena') {
+        if (options.component === 'serena') await operations.component(context, component);
+        else if (options.component === 'all') await context.log('Use gestalt serena update to update Serena separately');
+      } else if (options.component === 'all') await deferredPlaywright(context, platform);
       continue;
     }
     if (options.component === component || (options.component === 'all' && await optionalStat(path.join(context.paths.gestaltHome, component, 'active.json'))))
@@ -166,12 +178,13 @@ export interface ManagedSetup {
 }
 export function createSetupHandlers(metadata: CliMetadata, operations: SetupOperations = defaults, resumed = false,
   managed?: ManagedSetup, platform: NodeJS.Platform = process.platform, ownershipHelper?: string): CommandHandlers {
-  const selectionGuard = (handler: CommandHandler): CommandHandler => async (invocation, streams) => {
+  const selectionGuard = (handler: CommandHandler, allowSerena = false): CommandHandler => async (invocation, streams) => {
     // Refuse named deferred actions before scratch validation, setup paths or
     // context construction. Help and retired-option parsing retain their rules.
     if (!invocation.argv.some(token => ['--help', '-h', 'xerj'].includes(token))) {
       for (const token of invocation.argv) {
         const component = token.startsWith('--component=') ? token.slice('--component='.length) : token;
+        if (allowSerena && component === 'serena') continue;
         const message = deferredSelection(component, platform);
         if (message) { await streams.stderr(Buffer.from(`gestalt: ${message}. No profile or installation was changed.\n`)); return 1; }
       }
@@ -213,7 +226,7 @@ export function createSetupHandlers(metadata: CliMetadata, operations: SetupOper
       const options = parseUpdateOptions(argv);
       if (options.help) { await context.streams.stdout(Buffer.from(metadata.help)); return 0; }
       await runUpdate(context, options, ['update', ...argv], resumed, operations, platform); return 0;
-    })),
+    }), true),
     'update-restart': selectionGuard(wrap('update-restart', async (context, argv) => {
       const options = parseUpdateOptions(argv);
       if (options.help) { await context.streams.stdout(Buffer.from(metadata.help)); return 0; }

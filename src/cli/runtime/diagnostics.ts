@@ -9,6 +9,7 @@ import { isGestaltManagedMcp } from './approvals.mjs';
 import { probeSandbox, type SandboxReport } from './sandbox.ts';
 import { manageSkills } from './skills-owner.mjs';
 import { commandTarget } from '../platform/executables.ts';
+import { windowsSerenaInventory } from './serena/windows-install.ts';
 
 async function json(file: string): Promise<any> {
   const info = await lstat(file);
@@ -167,8 +168,12 @@ export async function version(context: DiagnosticContext, metadata: Pick<CliMeta
   const codexVersion = await context.executableVersion('codex');
   if (codexVersion !== null) await context.print('Codex CLI', codexVersion);
   if (process.platform === 'win32') {
-    for (const label of ['Serena', 'Playwright', 'Playwright readiness', 'Gestalt Mobile']) await context.print(label, 'DEFERRED (native optional feature)');
-    for (const label of ['uv (Serena)', 'Python (Serena)']) await context.print(label, 'NOT REQUIRED (native Serena deferred)');
+    let unavailable = 'NOT INSTALLED (optional)';
+    const serena = await windowsSerenaInventory(context.paths.gestaltHome).catch(() => { unavailable = 'INVALID INSTALLATION'; return null; });
+    await context.print('Serena', serena?.version ?? unavailable);
+    for (const label of ['Playwright', 'Playwright readiness', 'Gestalt Mobile']) await context.print(label, 'DEFERRED (native optional feature)');
+    await context.print('uv (Serena)', serena?.uv ?? unavailable);
+    await context.print('Python (Serena)', serena?.python ?? unavailable);
     return context.commands.interrupted || 0;
   }
   // The component owners provide executable/readiness bodies in L5/L6. Reading
@@ -294,6 +299,15 @@ export async function doctor(context: DiagnosticContext, argv: readonly string[]
   if (sandbox.diagnostic) await context.streams.stdout(Buffer.from(sandbox.diagnostic + '\n'));
   if (sandbox.retained) await context.print('Retained probe state', sandbox.retained);
   for (const [name, label] of [['serena', 'Serena'], ['playwright', 'Playwright']] as const) {
+    if (name === 'serena' && process.platform === 'win32') {
+      try {
+        const installed = await windowsSerenaInventory(context.paths.gestaltHome);
+        await context.print(label, installed ? `INSTALLED ${installed.version} (use gestalt serena doctor to test MCP)` : 'NOT INSTALLED (optional; gestalt serena install)');
+      } catch {
+        await context.print(label, 'INVALID INSTALLATION (use gestalt serena doctor)');
+      }
+      continue;
+    }
     const present = await optionalStat(path.join(context.paths.gestaltHome, name, 'active.json'));
     await context.print(label, process.platform === 'win32' ? 'DEFERRED (native optional feature; retained metadata is not readiness)' :
       present ? 'INSTALLED; native component readiness requires its component doctor' : `NOT INSTALLED (optional; gestalt ${name} install)`);

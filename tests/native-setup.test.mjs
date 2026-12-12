@@ -320,14 +320,14 @@ for (const present of [false, true]) test(`native setup policy Windows all omits
   const f = await selectionPolicyFixture(t, present);
   await runUpdate(f.context, parseUpdateOptions([]), ['update'], false, f.operations, 'win32');
   assert.deepEqual(f.calls, ['manager', 'homes', 'skills:update', 'agents:upgrade:false']);
-  assert.match(f.output(), /Serena omitted:.*deferred/); assert.match(f.output(), /Playwright omitted:.*deferred/);
+  assert.match(f.output(), /Use gestalt serena update/); assert.match(f.output(), /Playwright omitted:.*deferred/);
   assert.match(f.output(), /Mobile omitted:.*native win32.*owned-process.*session-scratch/);
   assert.doesNotMatch(f.output(), /use gestalt update serena to install|use gestalt playwright install/);
   for (const component of present ? ['serena', 'playwright', 'mobile'] : [])
     assert.equal(await readFile(path.join(f.paths.gestaltHome, component, 'active.json'), 'utf8'), 'retained operator metadata\n');
   t.diagnostic('Controlled Windows policy input on actual ' + process.platform + '; native Windows execution is a separate gate');
 });
-for (const command of ['install', 'update', 'update-restart']) for (const component of ['serena', 'playwright', 'mobile'])
+for (const command of ['install', 'update', 'update-restart']) for (const component of ['serena', 'playwright', 'mobile'].filter(name => command !== 'update' || name !== 'serena'))
   test(`native setup policy Windows explicit ${command} ${component} refuses before context and profile work`, async t => {
     const f = await selectionPolicyFixture(t, false);
     const environment = { HOME: f.root, USERPROFILE: f.root, CODEX_HOME: f.paths.codexHome, GESTALT_HOME: f.paths.gestaltHome,
@@ -345,14 +345,20 @@ for (const extra of [false, true]) test(`native setup policy Windows install kee
   const f = await selectionPolicyFixture(t, true);
   await runInstall(f.context, extra, f.operations, 'win32');
   assert.deepEqual(f.calls, ['homes', 'skills:install', `agents:install:${extra}`]);
-  assert.match(f.output(), /Mobile omitted:/); assert.match(f.output(), /Serena omitted:.*deferred/); assert.match(f.output(), /Playwright omitted:.*deferred/);
+  assert.match(f.output(), /Mobile omitted:/); assert.match(f.output(), /use gestalt serena install/); assert.match(f.output(), /Playwright omitted:.*deferred/);
   assert.match(f.output(), /then 'gestalt cli'/); assert.doesNotMatch(f.output(), /or 'gestalt mobile'/);
   for (const component of ['serena', 'playwright', 'mobile']) assert.equal(await readFile(path.join(f.paths.gestaltHome, component, 'active.json'), 'utf8'), 'retained operator metadata\n');
 });
 test('native setup policy rejects a direct Windows named update before any core or optional operation', async t => {
   const f = await selectionPolicyFixture(t, true);
-  for (const component of ['serena', 'playwright']) await assert.rejects(runUpdate(f.context, parseUpdateOptions([component]), ['update', component], false, f.operations, 'win32'), /support is deferred/);
+  await assert.rejects(runUpdate(f.context, parseUpdateOptions(['playwright']), ['update', 'playwright'], false, f.operations, 'win32'), /support is deferred/);
   assert.deepEqual(f.calls, []);
+});
+test('native setup policy dispatches a named Windows Serena update without core setup', async t => {
+  const f = await selectionPolicyFixture(t, false);
+  f.operations.component = async (_context, component) => { f.calls.push(component); };
+  await runUpdate(f.context, parseUpdateOptions(['serena']), ['update', 'serena'], false, f.operations, 'win32');
+  assert.deepEqual(f.calls, ['serena']);
 });
 test('native setup policy uses actual host support by default and keeps ordinary Unix Mobile failures visible', async t => {
   const f = await selectionPolicyFixture(t, false), supported = mobileHostSupport().supported;
@@ -393,7 +399,7 @@ test('native setup policy Windows named component flag forms preserve existing p
   const before = await captureCopyTree(f.root);
   const environment = { HOME: f.root, USERPROFILE: f.root, CODEX_HOME: f.paths.codexHome, GESTALT_HOME: f.paths.gestaltHome, GESTALT_SESSION_TMP_CONTEXT: '{}' };
   const handlers = createSetupHandlers({ version: 'fixture', help: 'help\n' }, f.operations, false, undefined, 'win32');
-  for (const component of ['serena', 'playwright', 'mobile']) for (const argv of [['--component', component], ['--component=' + component]]) {
+  for (const component of ['playwright', 'mobile']) for (const argv of [['--component', component], ['--component=' + component]]) {
     assert.equal(await handlers.update({ argv, cwd: f.root, environment }, f.streams), 1);
     assert.deepEqual(await captureCopyTree(f.root), before); assert.deepEqual(f.calls, []);
   }

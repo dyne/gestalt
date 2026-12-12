@@ -6,8 +6,8 @@ Linux and macOS installations can also manage the Mobile relay. Run
 prefix the commands below with `npx` when using a local npm install.
 
 The native Windows x64 build supports CLI launch and resume,
-AppServer, Agents/context-mode setup, skills and scratch handling. Serena,
-Playwright/Chrome and Mobile hosting are deferred on native Windows. The
+AppServer, Agents/context-mode setup, skills, scratch handling and optional
+Serena. Playwright/Chrome and Mobile hosting are deferred on native Windows. The
 shared command help includes the existing Unix routes. Check
 [installation requirements](../start/install.md#install-with-npm) before
 running Gestalt on Windows.
@@ -215,7 +215,13 @@ operations (100–60000 ms, default 5000), independently of other capability dis
 
 ## Optional workspace semantics
 
-The managed Serena route below applies to Linux and macOS.
+On Windows x64, `gestalt serena install` installs the private runtime and
+registers a standard Codex MCP server named `serena`. Existing Codex
+configuration for that server name is preserved. The Windows commands also
+support version reporting, update, doctor, indexing and direct MCP stdio.
+See [Windows Serena installation](../start/install.md#windows-x64).
+
+On Linux and macOS, the CLI selects the managed Serena connection per session.
 
 ```sh
 gestalt serena install
@@ -328,7 +334,8 @@ gestalt update --help
 
 On native Windows, `gestalt update` refreshes the available core and reports
 deferred components. `gestalt update gestalt` selects that same core group.
-Selecting Serena, Playwright or Mobile explicitly is rejected before setup
+Use `gestalt update serena` or `gestalt serena update` to update Serena
+separately. Selecting Playwright or Mobile explicitly is rejected before setup
 writes. Use `gestalt agents update` for only Agents and context-mode, or use the
 skills commands for collection-only maintenance. Start a new Codex session
 after updating so it discovers the new skill and runtime state.

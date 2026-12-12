@@ -9,8 +9,8 @@ gestalt doctor
 It reports Node, npm, Codex, configured directories, installed plugins and the
 component state. Some fields establish presence without probing a version or
 starting a service. Check the specific diagnostic, including missing Agents
-marketplace or skills state, before retrying. On native Windows x64, Serena,
-Playwright and Mobile show as deferred. An optional deferral alone needs no setup.
+marketplace or skills state, before retrying. On native Windows x64, Playwright
+and Mobile show as deferred. An optional deferral alone needs no setup.
 
 `gestalt version` (also `-V` or `--version`) lists the manager and detected
 component versions or status. The first line is the manager version.
@@ -120,7 +120,9 @@ the owner is quiescent. See [scratch inspection](cli/index.md#inspect-retained-s
 
 ## Serena installation
 
-This route applies to Linux and macOS. Native Windows core setup omits Serena.
+Serena is optional on Linux, macOS and Windows x64. On Windows,
+`gestalt serena install` registers the server in the selected Codex profile.
+Start a new session and check `/mcp` to confirm that Codex connected.
 
 Use `gestalt serena install` to prepare missing tooling and
 `gestalt serena update` to repair or refresh the supported release. An update
@@ -131,7 +133,9 @@ distribution downloads and the Python package index. No system uv is required.
 
 The install lock prevents concurrent promotion. Interrupts clean up the candidate
 and lock. After an uncatchable kill, verify no installer is still running before
-removing `$GESTALT_HOME/serena/.install-lock` and retrying. Unactivated candidate
+removing the Serena install lock and retrying. The lock is
+`$GESTALT_HOME/serena/.install.lock` on Windows and
+`$GESTALT_HOME/serena/.install-lock` on Unix. Unactivated candidate
 directories can then be removed; retain active and in-use releases.
 
 After stopping Gestalt Mobile, Codex, and any standalone Serena processes that

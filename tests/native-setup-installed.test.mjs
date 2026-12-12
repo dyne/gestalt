@@ -1,13 +1,16 @@
 /** Hosted integration: the compiled manager invokes the exact accepted Agents
  * Node owner and actual npm/Codex, in isolated homes. No live installation. */
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
+import { parse } from 'smol-toml';
 import { buildCli } from '../scripts/build-cli.mjs';
 import { buildNativePlatform } from '../scripts/build-native-platform.mjs';
 import { buildOwnedProcess } from '../scripts/build-owned-process.mjs';
@@ -112,6 +115,76 @@ if (process.platform === 'win32') test('actual compiled Windows manager provisio
     setupApiVersion: 1, managedOwnership: 'released', retained: null,
     repeat: 'offline-success', codexVersion: version.stdout?.trim(), codexStatus: version.status,
     runtime: prepared, ownershipHelperSha256: digest(await readFile(ownershipHelper)), observedAt: new Date().toISOString() }, null, 2));
+});
+
+if (process.platform === 'win32') test('compiled Windows manager installs Serena, preserves Codex registration and serves project tools', { timeout: 1_200_000 }, async t => {
+  const base = await realpath(await mkdtemp(path.join(tmpdir(), 'gestalt serena ü ')));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const manager = await buildCli(root, path.join(base, 'gestalt.mjs'));
+  await buildOwnedProcess(root, path.join(base, 'native'));
+  const codex = path.join(base, 'Codex'), gestalt = path.join(base, 'Gestalt'), workspace = path.join(base, 'project ü');
+  await mkdir(workspace); await writeFile(path.join(workspace, 'sample.py'), 'def hello() -> str:\n    return "Hello"\n');
+  const env = { ...process.env, HOME: base, USERPROFILE: base, CODEX_HOME: codex, GESTALT_HOME: gestalt };
+  delete env.GESTALT_SESSION_TMP_CONTEXT;
+  const run = async (label, ...args) => {
+    const result = spawnSync(process.execPath, [manager, 'serena', ...args], { cwd: base, env,
+      encoding: 'utf8', timeout: 300000, maxBuffer: 8 * 1024 * 1024 });
+    await writeFile(path.join(evidence, `windows-serena-${label}.log`), (result.stdout ?? '') + (result.stderr ?? ''));
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  await run('install', 'install');
+  const configPath = path.join(codex, 'config.toml');
+  const original = await readFile(configPath, 'utf8');
+  const server = parse(original).mcp_servers.serena;
+  assert.equal(server.command, process.execPath);
+  assert.deepEqual(server.args, [manager, 'serena', 'mcp', '--cwd', '.']);
+  assert.deepEqual(server.env, { CODEX_HOME: codex, GESTALT_HOME: gestalt });
+  const version = (await run('version', 'version')).match(/^serena (\d+\.\d+\.\d+)$/)?.[1];
+  assert.ok(version);
+  const operatorConfig = '# user-owned Codex configuration\n' + original;
+  await writeFile(configPath, operatorConfig);
+  const inactive = path.join(gestalt, 'serena', 'release-0.0.1.' + '0'.repeat(32));
+  await mkdir(inactive);
+  await run('update', 'update', version, '--prune-offline');
+  assert.equal(await readFile(configPath, 'utf8'), operatorConfig);
+  await assert.rejects(stat(inactive), { code: 'ENOENT' });
+  const report = JSON.parse(await run('doctor', 'doctor', '--json', '--cwd', workspace));
+  assert.deepEqual(report, { installed: true, connected: true, projectReady: true, reason: 'ready' });
+  await run('index', 'index', '--cwd', workspace);
+
+  const child = spawn(server.command, server.args, { cwd: workspace, env: { ...env, ...server.env }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  const closed = once(child, 'close');
+  const lines = createInterface({ input: child.stdout });
+  const iterator = lines[Symbol.asyncIterator]();
+  let diagnostics = '';
+  child.stderr.on('data', chunk => { diagnostics += chunk; });
+  const timer = setTimeout(() => child.kill(), 60000);
+  try {
+    const send = message => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
+    const response = async id => {
+      for (;;) {
+        const line = await iterator.next();
+        assert.equal(line.done, false, diagnostics);
+        const message = JSON.parse(line.value);
+        if (message.id === id) return message;
+      }
+    };
+    send({ id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'fixture', version: '1' } } });
+    assert.ok((await response(1)).result?.serverInfo);
+    send({ method: 'notifications/initialized' });
+    send({ id: 2, method: 'tools/list', params: {} });
+    assert.ok((await response(2)).result.tools.some(tool => tool.name === 'get_symbols_overview'));
+    child.stdin.end();
+    assert.deepEqual(await closed, [0, null], diagnostics);
+  } finally {
+    clearTimeout(timer);
+    lines.close();
+    if (child.exitCode === null && child.signalCode === null) child.kill();
+    await closed;
+    await writeFile(path.join(evidence, 'windows-serena-mcp.log'), diagnostics);
+  }
 });
 
 const acceptedAgents = JSON.parse(await readFile(new URL('./fixtures/native-runtime/agents-source.json', import.meta.url), 'utf8'));

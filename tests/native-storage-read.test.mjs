@@ -152,13 +152,13 @@ test('exact unsupported ACE result revalidates the entire request once using Pow
   assert.equal(legacyCalls, 2);
 });
 
-test('exact native private ACE denial preserves the legacy refusal text and native cause without fallback', async () => {
+test('exact native private ACE denial reports the refused path and native cause without fallback', async () => {
   const diagnostic = 'GESTALT_STORAGE_CHECK_V1 ace error=5 index=0\n';
   const denial = nativeReadFailure(diagnostic);
   const invoke = (request, failure) => routeWindowsStorageRead(request, async () => helperExecutable,
     unexpectedLegacy, async () => { throw failure; });
   await assert.rejects(invoke(privateRequest, denial), error => {
-    assert.equal(error.message, 'Windows private storage: ACL permits another principal');
+    assert.equal(error.message, `Windows private storage: ACL permits another principal (${privateRequest.path})`);
     assert.equal(error.cause, denial);
     assert.equal(error.cause.stderr.toString(), diagnostic);
     return true;

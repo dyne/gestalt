@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { release, tmpdir } from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -35,10 +35,12 @@ if (mode === 'relay' || mode === 'picker') {
   await lease.stop();
   process.exitCode = result.kind === 'exit' ? result.code : 1;
 } else {
-  const cases = ['direct', 'relay', 'picker'];
+  const cases = ['direct', 'relay', 'picker', ...(process.platform === 'win32' ? ['direct-win32', 'relay-win32', 'picker-win32'] : [])];
+  console.log(process.platform, release(), process.version);
   const evidence = path.join(root, 'onboarding-evidence');
   await mkdir(evidence, { recursive: true });
   for (const kind of cases) {
+    const [launch, encoding] = kind.split('-');
     const home = await mkdtemp(path.join(tmpdir(), 'gestalt-onboarding-'));
     const environment = Object.fromEntries(Object.entries(process.env)
       .filter(([name]) => !/^(?:CODEX|OPENAI|GESTALT_SESSION_TMP_CONTEXT|NODE_OPTIONS)/i.test(name)));
@@ -49,7 +51,7 @@ if (mode === 'relay' || mode === 'picker') {
     let tail = '', transcript = '', replies = 0;
     const lease = await new NativeOwnedProcesses(helper).launchTerminal(process.execPath, {
       cwd: home, environment,
-      argv: kind === 'direct' ? args : [process.argv[1], codex, kind],
+      argv: launch === 'direct' ? args : [process.argv[1], codex, launch],
     }, { input, output: async bytes => {
       transcript += bytes.toString();
       simulator.write(bytes.toString());
@@ -58,6 +60,14 @@ if (mode === 'relay' || mode === 'picker') {
       tail = query.slice(-3);
     } }, screen);
     const visible = pattern => pattern.test(simulator.getScreenString());
+    function press(key) {
+      if (encoding !== 'win32') {
+        input.write(key);
+        return;
+      }
+      const [vk, scan, character, modifiers] = key === '\r' ? [13, 28, 13, 0] : [40, 80, 0, 256];
+      input.write([1, 0].map(down => '\x1b[' + [vk, scan, character, down, modifiers, 1].join(';') + '_').join(''));
+    }
     const wait = async (label, condition) => {
       for (let i = 0; i < 80; i++) {
         if (condition()) return;
@@ -67,16 +77,16 @@ if (mode === 'relay' || mode === 'picker') {
       throw Error(label + ': timed out');
     };
     try {
-      if (kind === 'picker') {
+      if (launch === 'picker') {
         await wait('profile picker', () => visible(/Choose a skill profile/));
-        input.write('\r');
+        press('\r');
       }
       await wait('initial sign-in', () => visible(/Choose how you want to use Codex/));
       for (const [pattern, key] of [[/>\s*2\. Sign in with Device Code/, '\x1b[B'], [/>\s*3\. Sign in another way/, '\x1b[B'], [/Use an OpenAI API key/, '\r']]) {
         // The first paint can precede Codex's discard of stale startup keys.
         // Send only one Enter, once the new highlighted selection is visible.
         if (key !== '\r') await delay(500);
-        input.write(key);
+        press(key);
         await wait(String(pattern), () => visible(pattern));
       }
       console.log(kind + ': arrows and Enter passed');

@@ -36,6 +36,19 @@ test('native configuration preserves custom bytes, modes-independent content and
   assert.throws(() => permissionConfiguration('model = [broken', roots));
 });
 
+test('Windows setup selects the built-in workspace sandbox and disables approval prompts', () => {
+  const roots = [path.resolve('Codex'), path.resolve('Gestalt')];
+  const temp = path.resolve('Temp');
+  const previous = permissionConfiguration('model = "custom"\n', roots, temp);
+  const next = permissionConfiguration(previous, roots, temp, [], ':workspace');
+  const config = parse(next);
+  assert.equal(config.default_permissions, ':workspace');
+  assert.equal(config.approval_policy, 'never');
+  assert.equal(config.model, 'custom');
+  assert.deepEqual(config.permissions, parse(previous).permissions);
+  assert.equal(permissionConfiguration(next, roots, temp, [], ':workspace'), next);
+});
+
 test('native managed MCP approvals retain unrelated policy and multiline operator environment', () => {
   const home = path.resolve('Codex ü & profile'), manager = path.resolve('gestalt.mjs');
   const source = `[mcp_servers.context-mode]\ncommand = "node"\nargs = [${JSON.stringify(path.join(home, 'bin/context-mode-mcp.mjs'))}]\nenv_vars = [\n  "OPERATOR", # keep\n]\ndefault_tools_approval_mode = "prompt"\n[mcp_servers.custom]\ncommand = "custom"\ndefault_tools_approval_mode = "prompt"\n`;

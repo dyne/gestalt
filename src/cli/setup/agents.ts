@@ -98,7 +98,8 @@ export async function setupAgents(context: SetupContext, mode: 'install' | 'upgr
     if (!windows && XDG_RUNTIME_DIR && path.isAbsolute(XDG_RUNTIME_DIR))
       cacheRoots.push(path.join(XDG_RUNTIME_DIR, 'ccache-tmp'));
     const readRoots = [...new Set([codexHome, gestaltHome, ...['.agents', '.local', '.config'].map(name => path.join(userHome, name))])];
-    const output = permissionConfiguration(approvalConfiguration(source, manager, codexHome), readRoots, temporaryRoot, cacheRoots);
+    const defaultProfile = windows ? ':workspace' : 'workspace-git';
+    const output = permissionConfiguration(approvalConfiguration(source, manager, codexHome), readRoots, temporaryRoot, cacheRoots, defaultProfile);
     if (!readRoots.includes(cacheDir)) {
       // Codex needs an existing mount target for writes beneath a read-only home.
       await mkdir(cacheDir, { recursive: true, mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {

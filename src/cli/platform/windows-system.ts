@@ -8,6 +8,13 @@ type WindowsRequest = Record<string, unknown>;
 type ReadReply = { stdout: Buffer; stderr: Buffer };
 type WindowsRead = (executable: string, argv: string[]) => Promise<ReadReply>;
 const execute = promisify(execFile);
+const unexpectedPrincipal = 'ACL permits another principal';
+
+export class WindowsStorageAclError extends Error {
+  constructor(storagePath: unknown, cause?: unknown) {
+    super(`Windows private storage: ${unexpectedPrincipal} (${storagePath})`, { cause });
+  }
+}
 
 function canonicalLocalDrivePath(value: unknown): boolean {
   if (typeof value !== 'string') return false;
@@ -58,7 +65,7 @@ export async function routeWindowsStorageRead(request: WindowsRequest, helper: W
     const diagnostic = completeReadRejection(error);
     if (unsupportedAce(diagnostic, paths.length)) return legacy(request);
     if (request.operation === 'assert-private' && diagnostic === 'GESTALT_STORAGE_CHECK_V1 ace error=5 index=0\n')
-      throw new Error(`Windows private storage: ACL permits another principal (${request.path})`, { cause: error });
+      throw new WindowsStorageAclError(request.path, error);
     throw new Error(windowsReadFailure(error), { cause: error });
   }
   if (reply.stderr.length !== 0) throw new Error('Windows native storage read produced unexpected diagnostics');
@@ -73,13 +80,14 @@ $ProgressPreference = 'SilentlyContinue'
 try {
   $request = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:GESTALT_NATIVE_REQUEST)) | ConvertFrom-Json
   $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
+  $privatePrincipals = @($sid.Value, 'S-1-5-18', 'S-1-5-32-544')
   function Assert-PrivateAcl($acl) {
     if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $sid.Value) { throw 'Storage owner differs from current user' }
     $full = $false
     foreach ($rule in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
       if ($rule.AccessControlType -eq 'Allow') {
         # Existing user profiles can inherit access for the built-in Administrators group.
-        if ($rule.IdentityReference.Value -notin @($sid.Value, 'S-1-5-18', 'S-1-5-32-544')) { throw 'ACL permits another principal' }
+        if ($rule.IdentityReference.Value -notin $privatePrincipals) { throw 'ACL permits another principal' }
         if ($rule.IdentityReference.Value -eq $sid.Value -and (($rule.FileSystemRights -band 2032127) -eq 2032127)) { $full = $true }
       }
     }
@@ -119,6 +127,32 @@ try {
     $directory = New-Object IO.DirectoryInfo($request.path)
     $directory.Create($acl)
     Assert-PrivateAcl ($directory.GetAccessControl())
+  } elseif ($request.operation -eq 'repair-setup-sandbox-acl') {
+    $item = Get-Item -LiteralPath $request.path -Force
+    if (-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'Expected an ordinary setup home directory' }
+    $acl = $item.GetAccessControl()
+    if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $sid.Value) { throw 'Storage owner differs from current user' }
+    $otherAllows = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object {
+      $_.AccessControlType -eq 'Allow' -and $_.IdentityReference.Value -notin $privatePrincipals
+    })
+    if ($otherAllows.Count -gt 0) {
+      $raw = New-Object Security.AccessControl.RawSecurityDescriptor($acl.GetSecurityDescriptorBinaryForm(), 0)
+      if (-not $acl.AreAccessRulesCanonical -or @($raw.DiscretionaryAcl | Where-Object { $_.AceType -notin @('AccessAllowed', 'AccessDenied') }).Count -gt 0) {
+        throw 'ACL permits another principal'
+      }
+      $account = New-Object Security.Principal.NTAccount([Environment]::MachineName, 'CodexSandboxUsers')
+      try { $sandboxSid = $account.Translate([Security.Principal.SecurityIdentifier]) }
+      catch [Security.Principal.IdentityNotMappedException] { throw 'ACL permits another principal' }
+      $readExecute = [Security.AccessControl.FileSystemRights]::ReadAndExecute -bor [Security.AccessControl.FileSystemRights]::Synchronize
+      foreach ($rule in $otherAllows) {
+        # Codex grants read/execute on the directory, optionally inherited by its children.
+        if ($rule.IdentityReference.Value -ne $sandboxSid.Value -or $rule.IsInherited -or
+            $rule.FileSystemRights -ne $readExecute -or $rule.PropagationFlags -ne 'None') { throw 'ACL permits another principal' }
+        $acl.RemoveAccessRuleSpecific($rule)
+      }
+      Assert-PrivateAcl $acl
+      $item.SetAccessControl($acl)
+    }
   } elseif ($request.operation -eq 'assert-private') {
     $item = Get-Item -LiteralPath $request.path -Force
     if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'Reparse point refused' }
@@ -191,8 +225,12 @@ async function legacyWindowsSystem(request: WindowsRequest): Promise<void> {
     child.once('error', reject);
     child.once('close', code => {
       if (code === 0) return resolve();
-      const location = request.operation === 'assert-private' || request.operation === 'create-directory' ? ` (${request.path})` : '';
-      reject(new Error(`Windows private storage: ${error.trim() || `exit ${code}`}${location}`));
+      const diagnostic = error.trim();
+      if (request.operation === 'assert-private' && diagnostic === unexpectedPrincipal)
+        return reject(new WindowsStorageAclError(request.path));
+      const location = ['assert-private', 'create-directory', 'repair-setup-sandbox-acl'].includes(String(request.operation))
+        ? ` (${request.path})` : '';
+      reject(new Error(`Windows private storage: ${diagnostic || `exit ${code}`}${location}`));
     });
   });
 }

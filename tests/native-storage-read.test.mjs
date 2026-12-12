@@ -9,7 +9,7 @@ import { createScratchOwner } from '../src/cli/runtime/scratch-owner.mjs';
 import { releasedBorrowerInventory } from './fixtures/native-released-borrowers.mjs';
 import { verifyOwnershipBuildInputs } from './fixtures/native-runtime/source-binding.mjs';
 import { createReadinessObserver } from './fixtures/native-cli-spawn-capture.mjs';
-import { routeWindowsStorageRead } from '../src/cli/platform/windows-system.ts';
+import { WindowsStorageAclError, routeWindowsStorageRead } from '../src/cli/platform/windows-system.ts';
 
 test('Windows native read requests preserve literal paths and reject unsupported/missing/oversized operations', () => {
   const request = { operation: 'assert-private', path: 'C:\\private space é\\lease.json' }, before = { ...request };
@@ -158,6 +158,7 @@ test('exact native private ACE denial reports the refused path and native cause 
   const invoke = (request, failure) => routeWindowsStorageRead(request, async () => helperExecutable,
     unexpectedLegacy, async () => { throw failure; });
   await assert.rejects(invoke(privateRequest, denial), error => {
+    assert.ok(error instanceof WindowsStorageAclError);
     assert.equal(error.message, `Windows private storage: ACL permits another principal (${privateRequest.path})`);
     assert.equal(error.cause, denial);
     assert.equal(error.cause.stderr.toString(), diagnostic);
@@ -175,6 +176,7 @@ test('exact native private ACE denial reports the refused path and native cause 
     [privateRequest, nativeReadFailure(diagnostic, { signal: 'SIGTERM' })],
   ]) {
     await assert.rejects(invoke(request, failure), error => {
+      assert.ok(!(error instanceof WindowsStorageAclError));
       assert.doesNotMatch(error.message, /ACL permits another principal/);
       assert.equal(error.cause, failure);
       return true;

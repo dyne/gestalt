@@ -76,7 +76,7 @@ export async function setupAgents(context: SetupContext, mode: 'install' | 'upgr
   if (Number(process.versions.node.split('.')[0]) < 24) throw new Error(`Node.js 24 or newer is required; found ${process.versions.node}`);
   await context.require('npm'); await context.require('codex'); await context.requireOwnership();
   const { codexHome, gestaltHome, marketplace, marketplaceName, userHome, manager } = context.paths;
-  const codexStorage = await context.storage(codexHome), gestaltStorage = await context.storage(gestaltHome);
+  const [codexStorage, gestaltStorage] = await context.prepareHomes();
   const operation = await codexStorage.acquireLock(path.join(codexHome, '.gestalt-manager-setup.lock'));
   const cache = path.join(codexHome, '.tmp/marketplaces', marketplaceName);
   let releaseGate: (() => Promise<void>) | null = null;

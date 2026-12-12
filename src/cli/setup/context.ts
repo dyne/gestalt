@@ -6,8 +6,9 @@ import type { CommandInvocation, CommandStreams, Environment, OwnedProcessLease,
 import { NativeExecutables } from '../platform/executables.ts';
 import { NativeOwnedProcesses } from '../platform/processes.ts';
 import { NativePaths, validateNativePath } from '../platform/paths.ts';
+import { assertStableParents } from '../platform/namespace.ts';
 import { NativePrivateStorage } from '../platform/storage.ts';
-import type { WindowsReadHelper } from '../platform/windows-system.ts';
+import { WindowsStorageAclError, windowsSystem, type WindowsReadHelper } from '../platform/windows-system.ts';
 import { borrowSetupScratch, releaseSetupScratch } from './scratch-context.mjs';
 
 export class CommandFailure extends Error {
@@ -189,16 +190,27 @@ export class SetupContext {
     return new SetupContext(this.invocation, streams, this.paths, this.version, await this.managedCommands(), this.inheritedSignal ?? this.signal);
   }
   retainDelegatedState(): void { this.unsafeStatus ||= this.interrupted || 1; }
-  async prepareHomes(): Promise<void> {
-    const missing = [];
-    // Reject every existing unsafe home before creating either absent root.
-    // NativePrivateStorage validates existing modes/ACLs without repairing them.
-    for (const root of [this.paths.codexHome, this.paths.gestaltHome]) {
+  async prepareHomes(): Promise<[NativePrivateStorage, NativePrivateStorage]> {
+    const { codexHome, gestaltHome } = this.paths;
+    const openExisting = async (root: string) => {
       this.check();
-      if (await optionalStat(root)) await this.storage(root);
-      else missing.push(root);
-    }
-    for (const root of missing) { this.check(); await this.storage(root); }
+      if (!(await optionalStat(root))) return null;
+      try {
+        return await this.storage(root);
+      } catch (error) {
+        if (!(error instanceof WindowsStorageAclError)) throw error;
+      }
+      this.check();
+      await assertStableParents(root, this.paths.unixProbe, this.windowsReadHelper);
+      await this.log(`checking Codex sandbox ACL on ${root}`);
+      await windowsSystem({ operation: 'repair-setup-sandbox-acl', path: root });
+      return this.storage(root);
+    };
+    // Validate both existing homes before creating either absent root.
+    const codex = await openExisting(codexHome);
+    const gestalt = await openExisting(gestaltHome);
+    this.check();
+    return [codex ?? await this.storage(codexHome), gestalt ?? await this.storage(gestaltHome)];
   }
   async run(name: string, argv: readonly string[], options: { capture: true; binary: true; cwd?: string; environment?: Environment; program?: string; timeoutMs?: number }): Promise<Buffer>;
   async run(name: string, argv: readonly string[], options?: { capture?: boolean; binary?: false; cwd?: string; environment?: Environment; program?: string; timeoutMs?: number }): Promise<string>;

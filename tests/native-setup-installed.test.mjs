@@ -96,7 +96,8 @@ if (process.platform === 'win32') test('actual compiled Windows manager provisio
   const outputs = ['config.toml', 'hooks.json', 'bin/context-mode-mcp.mjs', 'bin/context-mode-hook.mjs', '.gestalt-setup-provenance.json'];
   const config = parse(await readFile(path.join(codex, 'config.toml'), 'utf8'));
   assert.equal(config.approval_policy, 'never');
-  assert.equal(config.default_permissions, ':workspace');
+  assert.equal(config.default_permissions, 'workspace-git');
+  assert.equal(config.permissions['workspace-git'].filesystem[':workspace_roots']['.git'], 'write');
   const first = await Promise.all(outputs.map(async file => digest(await readFile(path.join(codex, file)))));
   await run('manager-agents-repeat-offline', ['agents', 'update'], { npm_config_offline: 'true' });
   assert.deepEqual(await Promise.all(outputs.map(async file => digest(await readFile(path.join(codex, file))))), first);

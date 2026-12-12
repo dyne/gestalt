@@ -36,17 +36,19 @@ test('native configuration preserves custom bytes, modes-independent content and
   assert.throws(() => permissionConfiguration('model = [broken', roots));
 });
 
-test('Windows setup selects the built-in workspace sandbox and disables approval prompts', () => {
+test('setup migrates a built-in workspace default to workspace-git and keeps approvals disabled', () => {
   const roots = [path.resolve('Codex'), path.resolve('Gestalt')];
   const temp = path.resolve('Temp');
-  const previous = permissionConfiguration('model = "custom"\n', roots, temp);
-  const next = permissionConfiguration(previous, roots, temp, [], ':workspace');
+  const previous = permissionConfiguration('model = "custom"\n', roots, temp)
+    .replace('default_permissions = "workspace-git"', 'default_permissions = ":workspace"');
+  const next = permissionConfiguration(previous, roots, temp);
   const config = parse(next);
-  assert.equal(config.default_permissions, ':workspace');
+  assert.equal(config.default_permissions, 'workspace-git');
   assert.equal(config.approval_policy, 'never');
   assert.equal(config.model, 'custom');
   assert.deepEqual(config.permissions, parse(previous).permissions);
-  assert.equal(permissionConfiguration(next, roots, temp, [], ':workspace'), next);
+  assert.equal(config.permissions['workspace-git'].filesystem[':workspace_roots']['.git'], 'write');
+  assert.equal(permissionConfiguration(next, roots, temp), next);
 });
 
 test('native managed MCP approvals retain unrelated policy and multiline operator environment', () => {

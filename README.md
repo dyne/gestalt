@@ -30,12 +30,11 @@ npm run build
 
 Use `BASE_PATH=/gestalt/ npm run build` for the intended subpath deployment.
 
-The manager defaults to Codex's built-in workspace sandbox on Windows and
-`workspace-git` on Linux and macOS, with command approvals disabled by default.
-The installed `workspace-git` profile keeps workspace and Git metadata writable,
-adds `/tmp` for test artifacts, grants read-only access to the isolated Codex,
-Gestalt runtime, and user skill roots, and permits network access and loopback
-listeners needed by local HTTP servers and Playwright.
+The manager defaults to `workspace-git` on Windows, Linux, and macOS, with
+command approvals disabled. The profile allows writes to the workspace, its Git
+metadata, and the system temporary directory. It grants read-only access to the
+isolated Codex, Gestalt runtime, and user skill roots, and permits network access
+and loopback listeners needed by local HTTP servers and Playwright.
 
 Pushes to `main` deploy through `.github/workflows/deploy-pages.yml`. In the
 GitHub repository settings, set **Pages → Build and deployment → Source** to

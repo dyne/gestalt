@@ -3,7 +3,7 @@ import { parse, stringify } from 'smol-toml';
 
 import { managedMcpApprovals } from '../runtime/approvals.mjs';
 
-export function permissionConfiguration(source, homeReadRoots, temporaryRoot = '/tmp', cacheRoots = [], defaultProfile = 'workspace-git') {
+export function permissionConfiguration(source, homeReadRoots, temporaryRoot = '/tmp', cacheRoots = []) {
 parse(source); // Reject invalid input before any replacement is staged.
 const newline = source.match(/\r\n|\n|\r/)?.[0] ?? '\n';
 const retained = [];
@@ -36,7 +36,7 @@ if (statement) throw new Error('Could not safely localize permissions configurat
 
 const root = [
   'approval_policy = "never"',
-  `default_permissions = ${JSON.stringify(defaultProfile)}`,
+  'default_permissions = "workspace-git"',
 ];
 const writeRoots = new Set([temporaryRoot, ...cacheRoots]);
 for (const path of homeReadRoots) writeRoots.delete(path);

@@ -140,7 +140,7 @@ if (process.platform === 'win32') test('compiled Windows manager installs Serena
   const server = parse(original).mcp_servers.serena;
   assert.equal(server.command, process.execPath);
   assert.deepEqual(server.args, [manager, 'serena', 'mcp', '--cwd', '.']);
-  assert.deepEqual(server.env, { CODEX_HOME: codex, GESTALT_HOME: gestalt });
+  assert.deepEqual({ ...server.env }, { CODEX_HOME: codex, GESTALT_HOME: gestalt });
   const version = (await run('version', 'version')).match(/^serena (\d+\.\d+\.\d+)$/)?.[1];
   assert.ok(version);
   const operatorConfig = '# user-owned Codex configuration\n' + original;

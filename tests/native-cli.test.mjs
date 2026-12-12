@@ -45,8 +45,9 @@ test('compiled Windows Node artifact runs without Bash, a runtime compiler or so
   for (const alias of ['version', '--version', '-V']) {
     const result = run([alias]);
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.stdout, `Gestalt Manager ${metadata.version}\n` + 'Gestalt Skills'.padEnd(24) + 'NOT INSTALLED (optional)\n' + ['Serena', 'Playwright', 'Playwright readiness', 'Gestalt Mobile'].map(label => label.padEnd(24) + 'DEFERRED (native optional feature)\n').join('') +
-      ['uv (Serena)', 'Python (Serena)'].map(label => label.padEnd(24) + 'NOT REQUIRED (native Serena deferred)\n').join(''));
+    assert.equal(result.stdout, `Gestalt Manager ${metadata.version}\n` + 'Gestalt Skills'.padEnd(24) + 'NOT INSTALLED (optional)\n' +
+      'Serena'.padEnd(24) + 'NOT INSTALLED (optional)\n' + ['Playwright', 'Playwright readiness', 'Gestalt Mobile'].map(label => label.padEnd(24) + 'DEFERRED (native optional feature)\n').join('') +
+      ['uv (Serena)', 'Python (Serena)'].map(label => label.padEnd(24) + 'NOT INSTALLED (optional)\n').join(''));
     assert.equal(result.stderr, '');
   }
   const unknown = run(['not a command']);
@@ -56,15 +57,15 @@ test('compiled Windows Node artifact runs without Bash, a runtime compiler or so
   assert.equal(unknown.status, 1);
   assert.equal(unknown.stdout, '');
   assert.equal(unknown.stderr, "gestalt: unknown command: not a command (run 'gestalt help')\n");
-  // Component bodies have their own later native milestones. Core dispatch is
-  // exercised by isolated runtime/transfer/protocol contracts, never by calling
-  // a scratch hook against the operator's inherited live owner in this smoke.
-  for (const command of ['serena', 'playwright']) {
-    const result = run([command]);
-    assert.equal(result.status, 1, result.stderr);
-    assert.equal(result.stdout, '');
-    assert.match(result.stderr, new RegExp(`native ${command} support is deferred.*existing supported Unix`));
-  }
+  const serena = run(['serena']);
+  assert.equal(serena.status, 0, serena.stderr); assert.match(serena.stdout, /^Usage: gestalt serena/);
+  const missingSerena = run(['serena', 'doctor', '--json']);
+  assert.equal(missingSerena.status, 1, missingSerena.stderr);
+  assert.deepEqual(JSON.parse(missingSerena.stdout), { installed: false, connected: false, projectReady: null, reason: 'not-installed' });
+  const playwright = run(['playwright']);
+  assert.equal(playwright.status, 1, playwright.stderr);
+  assert.equal(playwright.stdout, '');
+  assert.match(playwright.stderr, /native playwright support is deferred.*existing supported Unix/);
   const paths = run(['path', 'codex-home']);
   assert.equal(paths.status, 0, paths.stderr); assert.equal(paths.stdout, join(fixture, 'isolated Codex') + '\n');
   const skills = run(['skills', '--help']); assert.equal(skills.status, 0, skills.stderr); assert.match(skills.stdout, /^Usage: gestalt skills/);
@@ -99,7 +100,7 @@ test('deferred native tool requests refuse before touching absent or existing pr
       return entries;
     };
     const before = await inventory();
-    for (const command of ['serena', 'playwright']) {
+    for (const command of process.platform === 'win32' ? ['playwright'] : ['serena', 'playwright']) {
       const output = [], error = [], streams = { stdin: (async function* () { throw new Error('deferred command consumed stdin'); })(), stdout: async bytes => output.push(bytes), stderr: async bytes => error.push(bytes) };
       assert.equal(await runCli({ argv: [command, 'install', '--cwd', 'literal ü'], cwd: fixture, environment }, streams, metadata, createRuntimeHandlers(metadata)), 1);
       assert.equal(output.length, 0); assert.match(Buffer.concat(error).toString(), /support is deferred.*existing supported Unix.*No profile or installation was changed/);

@@ -90,7 +90,8 @@ gestalt.cmd doctor
 gestalt.cmd cli
 ```
 
-Native Windows defers Serena, Playwright/Chrome and Mobile hosting. Core
+On Windows x64, install optional Serena support with `gestalt serena install`.
+Native Windows defers Playwright/Chrome and Mobile hosting. Core
 setup and updates report these omissions. An explicit request for a deferred
 component fails before profile or install state changes. Linux and macOS
 support these optional components. Mobile installs when you first launch it
@@ -210,7 +211,29 @@ for source overrides, manifests, portable archives and intentional release updat
 
 ## Install Serena
 
-This route applies to Linux and macOS.
+### Windows x64
+
+Run `gestalt serena install` in the same shell and profile you use for
+`gestalt cli`. It downloads the pinned Windows uv distribution, verifies its
+checksum, and provisions Python 3.13 and Serena in a private environment under
+`GESTALT_HOME`. A successful install registers a standard Codex MCP server
+named `serena`. If that name is already configured, Gestalt preserves the
+existing server. Start a new Codex session and check `/mcp`.
+
+```powershell
+gestalt.cmd serena install
+gestalt.cmd serena version
+gestalt.cmd serena doctor --cwd 'C:\path\to\project' --json
+gestalt.cmd serena index --cwd 'C:\path\to\project'
+```
+
+`gestalt serena mcp --cwd ROOT` starts the server over stdio. On Windows,
+the server runs with the same OS authority and Codex approval settings as
+another manually registered local MCP server. `gestalt serena update [VERSION]`
+prepares and checks a new release before activation. Stop all Serena sessions
+before adding `--prune-offline` to remove inactive releases.
+
+### Linux and macOS
 
 Run `gestalt serena install` once to install private uv 0.12.23, managed Python
 3.13 and the tested Serena 1.7.0 release. This explicit command downloads verified

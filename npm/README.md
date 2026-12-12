@@ -17,7 +17,9 @@ compiler. On Windows, full `gestalt install` and the default `gestalt update`
 also require Git on `PATH` for the Git-backed skill collection. Use Git to
 clone or update a local Agents checkout.
 
-Native Windows Serena, Playwright/Chrome and Mobile hosting are deferred. Core
+On Windows x64, `gestalt serena install` installs the optional Serena runtime
+and registers it with the selected Codex profile.
+Native Windows Playwright/Chrome and Mobile hosting are deferred. Core
 Agents/context-mode setup and core updates report these omissions. Explicit
 requests for deferred components fail before setup changes the profile.
 Other Windows architectures and UNC paths were outside the validation.

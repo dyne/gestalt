@@ -776,7 +776,7 @@ test(process.platform === 'win32'
   };
   const refuseDeferred = async phase => {
     const before = await captureCopyTree(f.home), priorLog = await readFile(f.log).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
-    for (const command of ['install', 'update', 'update-restart']) for (const component of ['serena', 'playwright', 'mobile']) {
+    for (const command of ['install', 'update', 'update-restart']) for (const component of ['serena', 'playwright', 'mobile'].filter(name => command !== 'update' || name !== 'serena')) {
       const argv = [command, component], result = await f.run(argv, { ...env, GESTALT_SESSION_TMP_CONTEXT: '{}' });
       await observePolicy(phase, argv, result);
       assert.equal(result.status, 1, result.stderr); assert.match(result.stderr, new RegExp(`native ${component} support is deferred`, 'i'));
@@ -796,7 +796,7 @@ test(process.platform === 'win32'
     assert.match(installed.stderr, /Mobile omitted:.*native win32.*owned-process.*session-scratch/);
     assert.equal(await exists(path.join(f.gestalt, 'mobile')), false);
     assert.doesNotMatch(installed.stderr, /then 'gestalt cli' or 'gestalt mobile'/);
-    assert.match(installed.stderr, /Serena omitted:.*deferred/); assert.match(installed.stderr, /Playwright omitted:.*deferred/);
+    assert.match(installed.stderr, /use gestalt serena install/); assert.match(installed.stderr, /Playwright omitted:.*deferred/);
     const retained = await NativePrivateStorage.open(f.gestalt, unixProbe, async () => ownershipHelper);
     for (const component of ['serena', 'playwright', 'mobile']) {
       await retained.createDirectory(path.join(f.gestalt, component));
@@ -805,7 +805,7 @@ test(process.platform === 'win32'
     await refuseDeferred('existing-profiles');
     const all = await f.run(['update', 'all'], { ...env, FIXTURE_MOBILE_FAIL: '1' });
     await observePolicy('update-all', ['update', 'all'], all); assert.equal(all.status, 0, all.stderr);
-    assert.match(all.stderr, /Serena omitted:.*deferred/); assert.match(all.stderr, /Playwright omitted:.*deferred/);
+    assert.match(all.stderr, /Use gestalt serena update/); assert.match(all.stderr, /Playwright omitted:.*deferred/);
     assert.doesNotMatch(all.stderr, /use gestalt update serena to install|use gestalt playwright install/);
     for (const component of ['serena', 'playwright', 'mobile']) assert.equal(await readFile(path.join(f.gestalt, component, 'active.json'), 'utf8'), 'retained operator metadata\n');
   } else await writeFile(path.join(f.gestalt, 'mobile/user-data.txt'), 'preserve this data\n');

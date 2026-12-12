@@ -90,7 +90,12 @@ jobs:
           $work = Join-Path $env:RUNNER_TEMP $name
           $source = Join-Path $work 'source'
           $timedOut = $false
+          $sandboxGroup = $null
           try {
+            # Reproduce the Codex sandbox grant without running elevated sandbox setup.
+            if (-not (Get-LocalGroup -Name CodexSandboxUsers -ErrorAction SilentlyContinue)) {
+              $sandboxGroup = New-LocalGroup -Name CodexSandboxUsers
+            }
             $users = Get-LocalGroup -SID 'S-1-5-32-545'
             Add-LocalGroupMember -Group $users -Member $user
             New-Item -ItemType Directory -Path $work | Out-Null
@@ -126,7 +131,10 @@ jobs:
               $evidence = Join-Path $source 'native-evidence/setup'
               if (Test-Path -LiteralPath $evidence) { Copy-Item -Path (Join-Path $evidence '*') -Destination native-evidence/setup/ -Recurse -Force }
             } finally {
-              if (-not $timedOut) { Remove-LocalUser -Name $name -ErrorAction SilentlyContinue }
+              if (-not $timedOut) {
+                Remove-LocalUser -Name $name -ErrorAction SilentlyContinue
+                if ($sandboxGroup) { Remove-LocalGroup -SID $sandboxGroup.SID -ErrorAction SilentlyContinue }
+              }
             }
           }
       - uses: actions/upload-artifact@v6

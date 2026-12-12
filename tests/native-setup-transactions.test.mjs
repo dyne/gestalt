@@ -536,10 +536,18 @@ test('native setup rejects invalid session context and unsupported options befor
 });
 
 function grantFixtureAccess(file, grant) {
-  // icacls /grant changes only the DACL and works with the ordinary user token.
+  // Set the explicit grant for one principal using the ordinary user token.
   const result = spawnSync(path.join(process.env.SystemRoot, 'System32/icacls.exe'),
-    [file, '/grant', grant, '/Q'], { encoding: 'utf8', shell: false, timeout: 30_000 });
+    [file, '/grant:r', grant, '/Q'], { encoding: 'utf8', shell: false, timeout: 30_000 });
   assert.equal(result.status, 0, result.stderr || result.stdout);
+}
+
+function fixturePowerShell(script, environment = {}) {
+  const result = spawnSync(path.join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'),
+    ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')],
+    { env: { ...process.env, ...environment }, encoding: 'utf8', shell: false, timeout: 30_000 });
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout.trim();
 }
 
 async function fixturePermissions(file, makePermissive = false) {
@@ -550,11 +558,8 @@ async function fixturePermissions(file, makePermissive = false) {
 $allows=@($acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])|Where-Object {$_.AccessControlType -eq 'Allow'});
 $everyone=@($allows|Where-Object {$_.IdentityReference.Value -eq 'S-1-1-0'});
 $inheritedAdministrators=@($allows|Where-Object {$_.IsInherited -and $_.IdentityReference.Value -eq 'S-1-5-32-544'});
-@{owner=$acl.GetOwner([Security.Principal.SecurityIdentifier]).Value;group=$acl.GetGroup([Security.Principal.SecurityIdentifier]).Value;dacl=$acl.GetSecurityDescriptorSddlForm([Security.AccessControl.AccessControlSections]::Access);everyoneAllow=($everyone.Count -gt 0);administratorsInheritedAllow=($inheritedAdministrators.Count -gt 0)}|ConvertTo-Json -Compress`;
-    const result = spawnSync(path.join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'),
-      ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')],
-      { env: { ...process.env, GESTALT_FIXTURE_ACL_PATH: Buffer.from(file).toString('base64') }, encoding: 'utf8', shell: false, timeout: 30_000 });
-    assert.equal(result.status, 0, result.stderr); acl = JSON.parse(result.stdout);
+@{owner=$acl.GetOwner([Security.Principal.SecurityIdentifier]).Value;group=$acl.GetGroup([Security.Principal.SecurityIdentifier]).Value;dacl=$acl.GetSecurityDescriptorSddlForm([Security.AccessControl.AccessControlSections]::Access);protected=$acl.AreAccessRulesProtected;everyoneAllow=($everyone.Count -gt 0);administratorsInheritedAllow=($inheritedAdministrators.Count -gt 0)}|ConvertTo-Json -Compress`;
+    acl = JSON.parse(fixturePowerShell(script, { GESTALT_FIXTURE_ACL_PATH: Buffer.from(file).toString('base64') }));
     assert.match(acl.owner, /^S-1-/); assert.match(acl.group, /^S-1-/);
     assert.ok(acl.dacl.length > 0, 'fixture ACL inspection must return a DACL');
     if (makePermissive) assert.equal(acl.everyoneAllow, true, 'permissive fixture allow must actually be established');
@@ -562,6 +567,53 @@ $inheritedAdministrators=@($allows|Where-Object {$_.IsInherited -and $_.Identity
   const info = await stat(file);
   return { mode: info.mode & 0o7777, uid: info.uid, gid: info.gid, dev: info.dev, ino: info.ino, mtimeMs: info.mtimeMs, ctimeMs: info.ctimeMs, acl };
 }
+
+if (process.platform === 'win32') test('Windows Agents setup removes Codex sandbox read grants from both existing homes',
+  { timeout: 600_000 }, async t => {
+    const groupSid = fixturePowerShell(`
+$ErrorActionPreference = 'Stop'
+$account = New-Object Security.Principal.NTAccount([Environment]::MachineName, 'CodexSandboxUsers')
+try { $account.Translate([Security.Principal.SecurityIdentifier]).Value }
+catch [Security.Principal.IdentityNotMappedException] { }
+`);
+    if (!groupSid) {
+      assert.notEqual(process.env.CI, 'true', 'the Windows runner must provide the sandbox group');
+      t.skip('requires the local CodexSandboxUsers group');
+      return;
+    }
+    assert.match(groupSid, /^S-1-5-21-/);
+    const f = await fixture(t);
+    const child = path.join(f.gestalt, 'keep.txt');
+    await writeFile(child, 'keep existing Gestalt data\n');
+    const before = new Map();
+    for (const root of [f.codex, f.gestalt]) before.set(root, (await fixturePermissions(root)).acl);
+    grantFixtureAccess(f.codex, `*${groupSid}:M`);
+    const broad = (await fixturePermissions(f.codex)).acl;
+    const refused = await f.run(['agents', 'install']);
+    assert.notEqual(refused.status, 0);
+    assert.match(refused.stderr, /ACL permits another principal/);
+    assert.deepEqual((await fixturePermissions(f.codex)).acl, broad);
+    assert.equal(await exists(f.log), false);
+
+    grantFixtureAccess(f.codex, `*${groupSid}:RX`);
+    grantFixtureAccess(f.gestalt, `*${groupSid}:(OI)(CI)RX`);
+    for (const file of [f.codex, f.gestalt, child])
+      assert.ok((await fixturePermissions(file)).acl.dacl.includes(groupSid), `fixture must grant sandbox access to ${file}`);
+
+    // The global npm postinstall invokes this same compiled command.
+    const result = await f.run(['agents', 'install']);
+    assert.equal(result.status, 0, result.stderr);
+    for (const [root, { dacl, ...original }] of before) {
+      const { dacl: repaired, ...current } = (await fixturePermissions(root)).acl;
+      assert.deepEqual(current, original);
+      // NTFS can update the auto-inheritance flags when propagating the change.
+      assert.deepEqual(repaired.match(/\([^()]+\)/g), dacl.match(/\([^()]+\)/g));
+    }
+    assert.ok(!(await fixturePermissions(child)).acl.dacl.includes(groupSid), 'the inherited grant must also be gone');
+    assert.equal(await readFile(child, 'utf8'), 'keep existing Gestalt data\n');
+    assert.equal(parse(await f.config()).model, 'fixture-custom');
+    assert.equal(await readFile(path.join(f.codex, 'AGENTS.md'), 'utf8'), 'user instructions\n');
+  });
 
 for (const selected of ['codex', 'gestalt']) test(`install/update reject existing permissive ${selected} root without repair or subordinate mutation`,
   { timeout: process.platform === 'win32' ? 600_000 : 120_000 }, async t => {

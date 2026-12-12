@@ -93,9 +93,15 @@ async function runForWorkspace(context: SetupContext, kind: 'index' | 'mcp', dir
   const workspaceHash = createHash('sha256').update(workspace.toLowerCase()).digest('hex');
   const states = path.join(installed.storage.root, 'workspaces');
   const state = path.join(states, workspaceHash);
+  // uvx runs language servers from nested environments inside its cache.
+  // Keep the cache path short for Windows launchers and scoped to the workspace.
+  const caches = path.join(installed.storage.root, 'uv');
+  const cache = path.join(caches, workspaceHash.slice(0, 32));
   await installed.storage.createDirectory(states);
   await installed.storage.createDirectory(state);
-  const environment = serenaEnvironment(context.environment, runtime.uv, runtime.pythonInstallDir, state);
+  await installed.storage.createDirectory(caches);
+  await installed.storage.createDirectory(cache);
+  const environment = { ...serenaEnvironment(context.environment, runtime.uv, runtime.pythonInstallDir, state), UV_CACHE_DIR: cache };
   const streams = kind === 'mcp' ? context.streams : { ...context.streams, stdin: (async function* () {})() };
   const commands = new RuntimeCommands({ ...context.invocation, cwd: workspace, environment }, streams, context.paths.manager);
   const unlisten = commands.listen();

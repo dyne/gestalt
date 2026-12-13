@@ -50,6 +50,7 @@ for (const platform of ['linux', 'darwin', 'win32']) {
     assert.deepEqual({ ...profile.network.domains }, { '*': 'allow' });
     assert.equal(config.features?.prefer_mxc, platform === 'win32' ? true : undefined);
     assert.equal(config.windows?.sandbox, undefined);
+    if (platform === 'win32') assert.match(text, /^\[features\]\nprefer_mxc = true$/m);
     assert.equal(configure(text), text);
   });
 }

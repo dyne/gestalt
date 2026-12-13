@@ -36,6 +36,40 @@ test('native configuration preserves custom bytes, modes-independent content and
   assert.throws(() => permissionConfiguration('model = [broken', roots));
 });
 
+for (const platform of ['linux', 'darwin', 'win32']) {
+  test(`workspace-git scopes reads and permits outbound networking on ${platform}`, () => {
+    const configure = source => permissionConfiguration(source, [], '/test-temp', [], platform);
+    const text = configure('[permissions.workspace-git.filesystem]\n":root" = "read"\n');
+    const config = parse(text);
+    const profile = config.permissions[config.default_permissions];
+    assert.equal(profile.filesystem[':root'], 'deny');
+    assert.equal(profile.filesystem[':minimal'], 'read');
+    for (const root of ['/usr', '/var/log', '/opt'])
+      assert.equal(profile.filesystem[root], platform === 'win32' ? undefined : 'read');
+    assert.equal(profile.network.enabled, true);
+    assert.deepEqual({ ...profile.network.domains }, { '*': 'allow' });
+    assert.equal(config.windows?.sandbox, platform === 'win32' ? 'mxc' : undefined);
+    assert.equal(configure(text), text);
+  });
+}
+
+test('Windows setup preserves operator backend selection, Windows options and proxy rules', () => {
+  for (const source of [
+    '[windows] # retained\nprivate_desktop = true',
+    'windows.private_desktop = true',
+    'windows = { private_desktop = true }',
+  ]) {
+    const configure = source => permissionConfiguration(source, [], 'C:\\Temp', [], 'win32');
+    const text = configure(source + '\n[permissions.workspace-git.network.domains]\n"git.example" = "allow"\n');
+    const config = parse(text);
+    assert.deepEqual({ ...config.windows }, { private_desktop: true, sandbox: 'mxc' });
+    assert.deepEqual({ ...config.permissions['workspace-git'].network.domains }, { 'git.example': 'allow' });
+    assert.equal(configure(text), text);
+    const explicit = text.replace('"mxc"', '"elevated"');
+    assert.equal(configure(explicit), explicit);
+  }
+});
+
 test('setup migrates a built-in workspace default to workspace-git and keeps approvals disabled', () => {
   const roots = [path.resolve('Codex'), path.resolve('Gestalt')];
   const temp = path.resolve('Temp');

@@ -3881,7 +3881,7 @@ import { runInNewContext } from 'node:vm';
 
 const configPath = process.argv[2];
 const managerPath = process.argv[3];
-const homeReadRoots = [...new Set(process.argv.slice(4, -1))];
+const readRoots = new Set([...process.argv.slice(4, -1), '/usr', '/var/log', '/opt']);
 const userHome = process.argv.at(-1);
 const { XDG_CACHE_HOME, XDG_RUNTIME_DIR } = process.env;
 const legacyCache = join(userHome, '.ccache');
@@ -3891,12 +3891,12 @@ const cacheDir = statSync(legacyCache, { throwIfNoEntry: false })?.isDirectory()
   ? legacyCache : join(cacheHome, 'ccache');
 const writeRoots = new Set(['/tmp', cacheDir]);
 if (isAbsolute(XDG_RUNTIME_DIR || '')) writeRoots.add(join(XDG_RUNTIME_DIR, 'ccache-tmp'));
-for (const root of homeReadRoots) writeRoots.delete(root);
+for (const root of readRoots) writeRoots.delete(root);
 const bundle = readFileSync(managerPath, 'utf8').match(/^\/\/ BEGIN BUNDLED PROFILE TOML PARSER\n([\s\S]*?)^\/\/ END BUNDLED PROFILE TOML PARSER/m);
 if (!bundle) throw new Error('Bundled TOML parser missing');
 const { parse } = runInNewContext(bundle[1] + '\ngestaltProfileToml');
 const source = existsSync(configPath) ? readFileSync(configPath, 'utf8') : '';
-parse(source); // Reject invalid input before any replacement is staged.
+const config = parse(source); // Reject invalid input before any replacement is staged.
 const newline = source.match(/\r\n|\n|\r/)?.[0] ?? '\n';
 const retained = [];
 let rootSection = true;
@@ -3940,9 +3940,15 @@ const profile = [
   'mode = "full"',
   'allow_local_binding = true',
   '',
+  '[permissions.workspace-git.network.domains]',
+  ...Object.entries(config.permissions?.['workspace-git']?.network?.domains ?? { '*': 'allow' })
+    .map(([domain, rule]) => `${JSON.stringify(domain)} = ${JSON.stringify(rule)}`),
+  '',
   '[permissions.workspace-git.filesystem]',
+  '":root" = "deny"',
+  '":minimal" = "read"',
   ...[...writeRoots].map((path) => `${JSON.stringify(path)} = "write"`),
-  ...homeReadRoots.map((path) => `${JSON.stringify(path)} = "read"`),
+  ...[...readRoots].map((path) => `${JSON.stringify(path)} = "read"`),
   '',
   '[permissions.workspace-git.filesystem.":workspace_roots"]',
   '"." = "write"',

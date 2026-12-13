@@ -3,9 +3,13 @@ import { parse, stringify } from 'smol-toml';
 
 import { managedMcpApprovals } from '../runtime/approvals.mjs';
 
-export function permissionConfiguration(source, homeReadRoots, temporaryRoot = '/tmp', cacheRoots = []) {
-parse(source); // Reject invalid input before any replacement is staged.
+export function permissionConfiguration(source, homeReadRoots, temporaryRoot = '/tmp', cacheRoots = [], platform = process.platform) {
+const config = parse(source); // Reject invalid input before any replacement is staged.
 const newline = source.match(/\r\n|\n|\r/)?.[0] ?? '\n';
+const windows = platform === 'win32';
+let addWindowsSandbox = windows && config.windows?.sandbox === undefined;
+const readRoots = new Set(homeReadRoots);
+if (!windows) for (const root of ['/usr', '/var/log', '/opt']) readRoots.add(root);
 const retained = [];
 let rootSection = true;
 let removingSection = false;
@@ -18,9 +22,14 @@ for (const line of source.match(/[^\r\n]*(?:\r\n|\n|\r|$)/g) ?? []) {
   statement += line;
   let parsed;
   try { parsed = parse(statement); } catch { continue; }
-  const current = statement;
+  let current = statement;
   statement = '';
   if (/^[ \t]*\[/.test(current)) {
+    if (addWindowsSandbox && parsed.windows && Object.keys(parsed.windows).length === 0) {
+      if (!/[\r\n]$/.test(current)) current += newline;
+      current += 'sandbox = "mxc"' + newline;
+      addWindowsSandbox = false;
+    }
     rootSection = false;
     removingSection = Boolean(parsed.sandbox_workspace_write || parsed.permissions?.['workspace-git']);
     if (removingSection) {
@@ -30,6 +39,14 @@ for (const line of source.match(/[^\r\n]*(?:\r\n|\n|\r|$)/g) ?? []) {
   }
   if (removingSection && Object.keys(parsed).length) continue;
   if (rootSection && ['approval_policy', 'default_permissions', 'sandbox_mode'].some(key => Object.hasOwn(parsed, key))) continue;
+  if (addWindowsSandbox && rootSection && parsed.windows) {
+    // An inline table cannot be extended by a later dotted assignment.
+    const inline = /^([ \t]*(?:windows|"windows"|'windows')[ \t]*=[ \t]*\{)/;
+    if (inline.test(current)) {
+      current = current.replace(inline, '$1 sandbox = "mxc"' + (Object.keys(parsed.windows).length ? ', ' : ' '));
+      addWindowsSandbox = false;
+    }
+  }
   retained.push(current);
 }
 if (statement) throw new Error('Could not safely localize permissions configuration');
@@ -37,9 +54,10 @@ if (statement) throw new Error('Could not safely localize permissions configurat
 const root = [
   'approval_policy = "never"',
   'default_permissions = "workspace-git"',
+  ...(addWindowsSandbox ? ['windows.sandbox = "mxc"'] : []),
 ];
 const writeRoots = new Set([temporaryRoot, ...cacheRoots]);
-for (const path of homeReadRoots) writeRoots.delete(path);
+for (const path of readRoots) writeRoots.delete(path);
 const profile = [
   '[permissions.workspace-git]',
   'description = "Workspace and Git writable with local test support"',
@@ -50,9 +68,15 @@ const profile = [
   'mode = "full"',
   'allow_local_binding = true',
   '',
+  '[permissions.workspace-git.network.domains]',
+  ...Object.entries(config.permissions?.['workspace-git']?.network?.domains ?? { '*': 'allow' })
+    .map(([domain, rule]) => `${JSON.stringify(domain)} = ${JSON.stringify(rule)}`),
+  '',
   '[permissions.workspace-git.filesystem]',
+  '":root" = "deny"',
+  '":minimal" = "read"',
   ...[...writeRoots].map((path) => `${JSON.stringify(path)} = "write"`),
-  ...homeReadRoots.map((path) => `${JSON.stringify(path)} = "read"`),
+  ...[...readRoots].map((path) => `${JSON.stringify(path)} = "read"`),
   '',
   '[permissions.workspace-git.filesystem.":workspace_roots"]',
   '"." = "write"',

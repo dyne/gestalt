@@ -67,9 +67,9 @@ read access to the selected Codex executable so the sandbox can start it. Outbou
 is enabled. If a Codex network proxy is active, public domains are allowed by
 default. Existing domain rules and managed requirements still apply.
 
-On Windows the default backend is MXC. Setup keeps an explicitly selected
-backend. If that backend cannot enforce restricted reads, or if MXC is
-unavailable, Codex may refuse to start a sandboxed command. See the
+On Windows setup prefers MXC on compatible devices and respects an explicit
+backend or MXC preference. Codex selects the fallback on other devices. A backend
+that cannot enforce restricted reads may refuse a sandboxed command. See the
 [Windows sandbox guide](https://developers.openai.com/codex/windows/).
 
 The profile also grants read-only access (including directory traversal and executable

@@ -7,7 +7,7 @@ export function permissionConfiguration(source, homeReadRoots, temporaryRoot = '
 const config = parse(source); // Reject invalid input before any replacement is staged.
 const newline = source.match(/\r\n|\n|\r/)?.[0] ?? '\n';
 const windows = platform === 'win32';
-let addWindowsSandbox = windows && config.windows?.sandbox === undefined;
+let addMxcPreference = windows && config.windows?.sandbox === undefined && config.features?.prefer_mxc === undefined;
 const readRoots = new Set(homeReadRoots);
 if (!windows) for (const root of ['/usr', '/var/log', '/opt']) readRoots.add(root);
 const retained = [];
@@ -25,10 +25,10 @@ for (const line of source.match(/[^\r\n]*(?:\r\n|\n|\r|$)/g) ?? []) {
   let current = statement;
   statement = '';
   if (/^[ \t]*\[/.test(current)) {
-    if (addWindowsSandbox && parsed.windows && Object.keys(parsed.windows).length === 0) {
+    if (addMxcPreference && parsed.features && Object.keys(parsed.features).length === 0) {
       if (!/[\r\n]$/.test(current)) current += newline;
-      current += 'sandbox = "mxc"' + newline;
-      addWindowsSandbox = false;
+      current += 'prefer_mxc = true' + newline;
+      addMxcPreference = false;
     }
     rootSection = false;
     removingSection = Boolean(parsed.sandbox_workspace_write || parsed.permissions?.['workspace-git']);
@@ -39,12 +39,12 @@ for (const line of source.match(/[^\r\n]*(?:\r\n|\n|\r|$)/g) ?? []) {
   }
   if (removingSection && Object.keys(parsed).length) continue;
   if (rootSection && ['approval_policy', 'default_permissions', 'sandbox_mode'].some(key => Object.hasOwn(parsed, key))) continue;
-  if (addWindowsSandbox && rootSection && parsed.windows) {
+  if (addMxcPreference && rootSection && parsed.features) {
     // An inline table cannot be extended by a later dotted assignment.
-    const inline = /^([ \t]*(?:windows|"windows"|'windows')[ \t]*=[ \t]*\{)/;
+    const inline = /^([ \t]*(?:features|"features"|'features')[ \t]*=[ \t]*\{)/;
     if (inline.test(current)) {
-      current = current.replace(inline, '$1 sandbox = "mxc"' + (Object.keys(parsed.windows).length ? ', ' : ' '));
-      addWindowsSandbox = false;
+      current = current.replace(inline, '$1 prefer_mxc = true' + (Object.keys(parsed.features).length ? ', ' : ' '));
+      addMxcPreference = false;
     }
   }
   retained.push(current);
@@ -54,7 +54,7 @@ if (statement) throw new Error('Could not safely localize permissions configurat
 const root = [
   'approval_policy = "never"',
   'default_permissions = "workspace-git"',
-  ...(addWindowsSandbox ? ['windows.sandbox = "mxc"'] : []),
+  ...(addMxcPreference ? ['features.prefer_mxc = true'] : []),
 ];
 const writeRoots = new Set([temporaryRoot, ...cacheRoots]);
 for (const path of readRoots) writeRoots.delete(path);

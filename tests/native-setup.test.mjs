@@ -25,7 +25,7 @@ test('native configuration preserves custom bytes, modes-independent content and
   const configured = permissionConfiguration(custom, roots, 'C:\\Users\\me\\AppData\\Local\\Temp');
   assert.equal(permissionConfiguration(configured, roots, 'C:\\Users\\me\\AppData\\Local\\Temp'), configured);
   assert.ok(configured.includes('# keep this comment\r\n'));
-  assert.ok(configured.includes('[features]\r\nhooks = true\r\n[mcp_servers.custom]\r\ncommand = "unrelated"\r\ndefault_tools_approval_mode = "prompt"\r\n'));
+  assert.ok(configured.includes('hooks = true\r\n[mcp_servers.custom]\r\ncommand = "unrelated"\r\ndefault_tools_approval_mode = "prompt"\r\n'));
   const config = parse(configured);
   assert.equal(config.model, 'custom');
   assert.equal(config.approval_policy, 'never'); assert.equal(config.default_permissions, 'workspace-git');
@@ -48,25 +48,29 @@ for (const platform of ['linux', 'darwin', 'win32']) {
       assert.equal(profile.filesystem[root], platform === 'win32' ? undefined : 'read');
     assert.equal(profile.network.enabled, true);
     assert.deepEqual({ ...profile.network.domains }, { '*': 'allow' });
-    assert.equal(config.windows?.sandbox, platform === 'win32' ? 'mxc' : undefined);
+    assert.equal(config.features?.prefer_mxc, platform === 'win32' ? true : undefined);
+    assert.equal(config.windows?.sandbox, undefined);
     assert.equal(configure(text), text);
   });
 }
 
 test('Windows setup preserves operator backend selection, Windows options and proxy rules', () => {
   for (const source of [
-    '[windows] # retained\nprivate_desktop = true',
-    'windows.private_desktop = true',
-    'windows = { private_desktop = true }',
+    '[features] # retained\nhooks = true',
+    'features.hooks = true',
+    'features = { hooks = true }',
   ]) {
     const configure = source => permissionConfiguration(source, [], 'C:\\Temp', [], 'win32');
     const text = configure(source + '\n[permissions.workspace-git.network.domains]\n"git.example" = "allow"\n');
     const config = parse(text);
-    assert.deepEqual({ ...config.windows }, { private_desktop: true, sandbox: 'mxc' });
+    assert.deepEqual({ ...config.features }, { hooks: true, prefer_mxc: true });
     assert.deepEqual({ ...config.permissions['workspace-git'].network.domains }, { 'git.example': 'allow' });
     assert.equal(configure(text), text);
-    const explicit = text.replace('"mxc"', '"elevated"');
-    assert.equal(configure(explicit), explicit);
+    const optedOut = text.replace('prefer_mxc = true', 'prefer_mxc = false');
+    assert.equal(configure(optedOut), optedOut);
+    const explicit = parse(configure('windows.sandbox = "elevated"\n' + source));
+    assert.equal(explicit.windows.sandbox, 'elevated');
+    assert.equal(explicit.features.prefer_mxc, undefined);
   }
 });
 

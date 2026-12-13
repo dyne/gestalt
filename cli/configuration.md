@@ -64,9 +64,10 @@ It also grants read-only access (including directory traversal and executable
 use, but no writes) to `CODEX_HOME`, `GESTALT_HOME`, `~/.agents`, `~/.local`,
 and `~/.config`. This includes the default `~/.codex-gestalt`, `~/.gestalt`, and
 `~/.agents` locations. The profile defaults to `approval_policy = "never"`
-and pairs it with `default_tools_approval_mode = "approve"` for apps, configured
-MCP servers, and plugin MCP overrides. Explicit server defaults and per-tool
-approval rules are preserved. Check the active approval policy and writable
+and preapproves Gestalt-managed MCP tools. At launch, `gestalt cli` also
+supplies `default_tools_approval_mode = "approve"` for the official GitHub app
+when no explicit app approval default applies. GitHub per-tool rules take
+precedence. Check the active approval policy and writable
 roots with `/status`.
 
 The manager migrates the dedicated profile away from legacy `sandbox_mode` and

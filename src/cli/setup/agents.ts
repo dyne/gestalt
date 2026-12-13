@@ -1,5 +1,7 @@
 import { cp, mkdir, readFile, realpath, rename, rm, stat, unlink } from 'node:fs/promises';
 import path from 'node:path';
+import { createRequire } from 'node:module';
+import { linuxCodexExecutable } from './linux-codex-executable.mjs';
 import { constants } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { planAgentsPin, setAgentsRef, verifyAgentsPin } from './agents-pin.mjs';
@@ -74,7 +76,7 @@ async function claimHomes(storages: readonly NativePrivateStorage[]): Promise<()
  * Agents owner's independent package, runtime, hook and profile transaction. */
 export async function setupAgents(context: SetupContext, mode: 'install' | 'upgrade', extraSkills: boolean): Promise<void> {
   if (Number(process.versions.node.split('.')[0]) < 24) throw new Error(`Node.js 24 or newer is required; found ${process.versions.node}`);
-  await context.require('npm'); await context.require('codex'); await context.requireOwnership();
+  await context.require('npm'); const codex = await context.require('codex'); await context.requireOwnership();
   const { codexHome, gestaltHome, marketplace, marketplaceName, userHome, manager } = context.paths;
   const [codexStorage, gestaltStorage] = await context.prepareHomes();
   const operation = await codexStorage.acquireLock(path.join(codexHome, '.gestalt-manager-setup.lock'));
@@ -98,6 +100,10 @@ export async function setupAgents(context: SetupContext, mode: 'install' | 'upgr
     if (!windows && XDG_RUNTIME_DIR && path.isAbsolute(XDG_RUNTIME_DIR))
       cacheRoots.push(path.join(XDG_RUNTIME_DIR, 'ccache-tmp'));
     const readRoots = [...new Set([codexHome, gestaltHome, ...['.agents', '.local', '.config'].map(name => path.join(userHome, name))])];
+    if (process.platform === 'linux') {
+      const binary = linuxCodexExecutable(codex, createRequire(import.meta.url), process.arch);
+      if (binary) readRoots.push(binary);
+    }
     const output = permissionConfiguration(approvalConfiguration(source, manager, codexHome), readRoots, temporaryRoot, cacheRoots);
     if (!readRoots.includes(cacheDir)) {
       // Codex needs an existing mount target for writes beneath a read-only home.

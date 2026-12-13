@@ -1,6 +1,6 @@
 {
-  "acceptedCommit": "b4f783d75c0543010c665072bf7aef07f74f973f",
-  "remoteCheckoutCommit": "b4f783d75c0543010c665072bf7aef07f74f973f",
+  "acceptedCommit": "3ace4218f3aba2daa60f5366e9c4a96ee231f9c1",
+  "remoteCheckoutCommit": "3ace4218f3aba2daa60f5366e9c4a96ee231f9c1",
   "equivalenceScope": "Local and hosted checkouts use the same pinned commit and tree. This manifest binds all 15 Org scripts; the full dependency inventory is recorded separately.",
   "physicalModeMeaning": "Original local export observation only. Canonical checkout644/755 and local664/775 preserve exact Gitmode and executable bits; only the group-write umask delta is allowed and recorded. Real Org/storage guards remain unchanged.",
   "files": [
@@ -15,9 +15,9 @@
     {
       "path": "plugins/gestalt/skills/org-plan/scripts/org-plan-cli.mjs",
       "gitMode": "100644",
-      "blobOid": "6013ab126e2e87cd962c1baba2d19ef7a78935db",
-      "bytes": 6634,
-      "sha256": "61bcbc93edb318183e50b436da0c1917b796749914086aa887dcd9654cb21719",
+      "blobOid": "c6be0ab49fd8d5c8178e05c0192f97dff1af7199",
+      "bytes": 8623,
+      "sha256": "ce2910274878b37e98bc458f532775187ed3e35a5226aac20babe00807b412d8",
       "physicalMode": "664"
     },
     {
@@ -31,17 +31,17 @@
     {
       "path": "plugins/gestalt/skills/org-plan/scripts/org-plan-effective-settings.mjs",
       "gitMode": "100644",
-      "blobOid": "e7f3f8611b93e03e37f91688bfa3f596f2fba01d",
-      "bytes": 6697,
-      "sha256": "0aa7af2f4848b8cba23a5153aa0a9334ad96faffa24821bf69c91a29496707a9",
+      "blobOid": "9acdc8e420bbaa55d6595e37470975e34467e33a",
+      "bytes": 6708,
+      "sha256": "767890614e511450bffe596d1a5460f725e448e33d75b139556e4d74466943be",
       "physicalMode": "664"
     },
     {
       "path": "plugins/gestalt/skills/org-plan/scripts/org-plan-executor-launch.mjs",
       "gitMode": "100644",
-      "blobOid": "c86a31123ca1497b54baaae165e03fb7b0a8b3aa",
-      "bytes": 3885,
-      "sha256": "f843995b2dad42c0451e94409e56f9ac8ae47206d27bb7cfb1eedd1e6ba29bcd",
+      "blobOid": "508855c010a63e1ece830aee548f27893d6634ec",
+      "bytes": 4286,
+      "sha256": "2fdd26c3c6709651049586aaf0f31cf21a2b4114443a8783bdec1ad9ecbd478b",
       "physicalMode": "664"
     },
     {
@@ -63,9 +63,9 @@
     {
       "path": "plugins/gestalt/skills/org-plan/scripts/org-plan-model-policy.mjs",
       "gitMode": "100644",
-      "blobOid": "17e28ddaf5b34fb39218209762d236a0cd46cf66",
-      "bytes": 4620,
-      "sha256": "6a17a13f330e469b092b2923cdd931e79a0f8538870611f84cacf71ea7b02a3a",
+      "blobOid": "56595f484e9a7705d6b14007539a6014d6fbe289",
+      "bytes": 5052,
+      "sha256": "6837c16d879ddfbc12fd3d7126931adec6b63eb3fa55de5bef949fa4813a8b52",
       "physicalMode": "664"
     },
     {
@@ -79,17 +79,17 @@
     {
       "path": "plugins/gestalt/skills/org-plan/scripts/org-plan-parser.mjs",
       "gitMode": "100644",
-      "blobOid": "5583fc9d768960999881161a9ed738ca9ef393ac",
-      "bytes": 14826,
-      "sha256": "c74d3c8e8ab261fbfb594dbf0c2f5df43c1feb2fe9af7a2c6e87cd5a2d962ef1",
+      "blobOid": "ed9f9f033bc53516459446c2db99713fe125fb3a",
+      "bytes": 15808,
+      "sha256": "b80d93918a9152224ba204b11e6c6131b998a2bda110eb477b606deacb6d3748",
       "physicalMode": "664"
     },
     {
       "path": "plugins/gestalt/skills/org-plan/scripts/org-plan-profile-defaults.mjs",
       "gitMode": "100644",
-      "blobOid": "b65e1ce38b1fc3a609fea10940fa88c1b01e144f",
+      "blobOid": "c38f2a5fd2e02269b37d3a471d40179d4226a1ed",
       "bytes": 8983,
-      "sha256": "c3f177a265da56401246f7e8bd5d93c982645f9aa42fe05522edc21b659edae1",
+      "sha256": "f910b0a58813105f0077f16d0f765f4d6d77ffd5c915d293d53f8c8f07e35886",
       "physicalMode": "664"
     },
     {
@@ -125,5 +125,5 @@
       "physicalMode": "664"
     }
   ],
-  "acceptedTree": "69980d21f265610045293a872c18803de5568a8c"
+  "acceptedTree": "54c4700cd77063b96deadd0fdbbd29dd730d6082"
 }

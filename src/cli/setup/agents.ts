@@ -17,7 +17,7 @@ type Plugin = { name?: string; version?: string; installed?: boolean; enabled?: 
 const setupCapabilities = ['async-owned-commands-v1', 'host-filesystem-v1', 'shared-context-v1'] as const;
 // Agents main does not yet ship the native setup API. Use the release-tested
 // revision for new default Windows registrations until that API reaches main.
-const windowsAgentsRevision = 'b4f783d75c0543010c665072bf7aef07f74f973f';
+const windowsAgentsRevision = '3ace4218f3aba2daa60f5366e9c4a96ee231f9c1';
 
 /** Move an unregistered marketplace cache out of Codex's install path. */
 async function moveMarketplaceCache(source: string, destination: string): Promise<boolean> {

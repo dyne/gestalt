@@ -26,6 +26,21 @@ async function fixture(t, bytes) {
   return { config, home, root, run };
 }
 
+test('standalone setup scopes filesystem reads and preserves explicit network rules on update', async t => {
+  const f = await fixture(t, '');
+  await f.run();
+  const text = await readFile(f.config, 'utf8');
+  const profile = parse(text).permissions['workspace-git'];
+  assert.equal(profile.filesystem[':root'], 'deny');
+  for (const root of [':minimal', '/usr', '/var/log', '/opt']) assert.equal(profile.filesystem[root], 'read');
+  assert.equal(profile.network.enabled, true);
+  assert.deepEqual({ ...profile.network.domains }, { '*': 'allow' });
+  const restricted = text.replace('"*" = "allow"', '"git.example" = "allow"');
+  await writeFile(f.config, restricted);
+  await f.run();
+  assert.equal(await readFile(f.config, 'utf8'), restricted);
+});
+
 test('permissions writer grants write access to standard ccache paths only', async t => {
   const f = await fixture(t, '');
   const cache = join(f.root, 'cache home');

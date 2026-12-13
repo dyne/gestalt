@@ -60,7 +60,18 @@ guidance. See the official
 Setup selects `workspace-git` on Windows, Linux, and macOS. The profile extends
 Codex's workspace sandbox, keeps workspace `.agents` and `.codex` read-only,
 and makes `.git` writable so development sessions can branch and commit.
-It also grants read-only access (including directory traversal and executable
+The profile denies reads from other filesystem roots by default and grants read
+access to Codex's platform runtime paths. On Linux and macOS it explicitly
+grants read-only access to `/usr`, `/var/log`, and `/opt`. Outbound networking
+is enabled. If a Codex network proxy is active, public domains are allowed by
+default. Existing domain rules and managed requirements still apply.
+
+On Windows the default backend is MXC. Setup keeps an explicitly selected
+backend. If that backend cannot enforce restricted reads, or if MXC is
+unavailable, Codex may refuse to start a sandboxed command. See the
+[Windows sandbox guide](https://developers.openai.com/codex/windows/).
+
+The profile also grants read-only access (including directory traversal and executable
 use, but no writes) to `CODEX_HOME`, `GESTALT_HOME`, `~/.agents`, `~/.local`,
 and `~/.config`. This includes the default `~/.codex-gestalt`, `~/.gestalt`, and
 `~/.agents` locations. The profile defaults to `approval_policy = "never"`

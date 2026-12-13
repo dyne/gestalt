@@ -62,7 +62,8 @@ Codex's workspace sandbox, keeps workspace `.agents` and `.codex` read-only,
 and makes `.git` writable so development sessions can branch and commit.
 The profile denies reads from other filesystem roots by default and grants read
 access to Codex's platform runtime paths. On Linux and macOS it explicitly
-grants read-only access to `/usr`, `/var/log`, and `/opt`. Outbound networking
+grants read-only access to `/usr`, `/var/log`, and `/opt`. Linux setup also grants
+read access to the selected Codex executable so the sandbox can start it. Outbound networking
 is enabled. If a Codex network proxy is active, public domains are allowed by
 default. Existing domain rules and managed requirements still apply.
 

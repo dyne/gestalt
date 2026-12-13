@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -39,6 +39,25 @@ test('standalone setup scopes filesystem reads and preserves explicit network ru
   await writeFile(f.config, restricted);
   await f.run();
   assert.equal(await readFile(f.config, 'utf8'), restricted);
+});
+
+test('Linux setup grants the npm Codex sandbox executable outside the workspace read access', { skip: process.platform !== 'linux' }, async t => {
+  const f = await fixture(t, '');
+  const modules = join(f.root, 'node_modules'), bin = join(modules, '.bin');
+  const cli = join(modules, '@openai/codex'), platform = join(modules, '@openai', 'codex-linux-' + process.arch);
+  const triple = process.arch === 'arm64' ? 'aarch64' : 'x86_64';
+  const nativeBin = join(platform, 'vendor', triple + '-unknown-linux-musl', 'bin');
+  for (const dir of [bin, join(cli, 'bin'), nativeBin]) await mkdir(dir, { recursive: true });
+  await writeFile(join(cli, 'package.json'), '{"name":"@openai/codex"}');
+  await writeFile(join(platform, 'package.json'), '{}');
+  await writeFile(join(cli, 'bin/codex.js'), '', { mode: 0o755 });
+  await symlink('../@openai/codex/bin/codex.js', join(bin, 'codex'));
+  const binary = join(nativeBin, 'codex');
+  await writeFile(binary, '', { mode: 0o755 });
+  await f.run({ PATH: bin + ':' + process.env.PATH });
+  const fs = parse(await readFile(f.config, 'utf8')).permissions['workspace-git'].filesystem;
+  assert.equal(fs[await realpath(binary)], 'read');
+  for (const dir of [modules, platform, nativeBin]) assert.equal(fs[dir], undefined);
 });
 
 test('permissions writer grants write access to standard ccache paths only', async t => {

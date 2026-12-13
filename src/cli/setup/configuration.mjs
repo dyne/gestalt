@@ -54,11 +54,13 @@ if (statement) throw new Error('Could not safely localize permissions configurat
 const root = [
   'approval_policy = "never"',
   'default_permissions = "workspace-git"',
-  ...(addMxcPreference ? ['features.prefer_mxc = true'] : []),
+  ...(addMxcPreference && config.features ? ['features.prefer_mxc = true'] : []),
 ];
 const writeRoots = new Set([temporaryRoot, ...cacheRoots]);
 for (const path of readRoots) writeRoots.delete(path);
 const profile = [
+  // Agents setup extends the shared features table with additional keys.
+  ...(addMxcPreference && !config.features ? ['[features]', 'prefer_mxc = true'] : []),
   '[permissions.workspace-git]',
   'description = "Workspace and Git writable with local test support"',
   'extends = ":workspace"',

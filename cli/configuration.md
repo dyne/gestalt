@@ -181,6 +181,21 @@ then run `gestalt doctor` and restart Mobile/new sessions. Pinning only
 rollback. Verify the restored manifests; do not edit them to claim support.
 Legacy pairs keep base supervision without silently acquiring model policy.
 
+With an Agents installation that provides `org-plan role-settings`, the CLI
+and Mobile share `$GESTALT_HOME/org-plan-models.json` (normally
+`~/.gestalt/org-plan-models.json`). Edit either role independently:
+
+```json
+{
+  "executor": { "model": "gpt-6.2-sol", "reasoningEffort": "medium" },
+  "terminalReview": { "model": "gpt-6.2-astra", "reasoningEffort": "high" }
+}
+```
+
+Choose IDs and thinking depths supported by your Codex catalog. Explicit pairs
+in the plan take precedence. Run `org-plan role-settings PLAN L1_ID` or
+`org-plan role-settings PLAN --terminal` to see the selected pair.
+
 ## Transfer skills between installations
 
 Export user skills, Gestalt-managed skills, Codex-profile skills, and

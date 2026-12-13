@@ -24,7 +24,7 @@ jobs:
         with:
           repository: dyne/gestalt-agents
           # Exact Agents commit. All 15 pinned Org blobs and modes are checked before imports.
-          ref: b4f783d75c0543010c665072bf7aef07f74f973f
+          ref: 3ace4218f3aba2daa60f5366e9c4a96ee231f9c1
           path: .native-compat-agents
           persist-credentials: false
       - uses: actions/setup-node@v6

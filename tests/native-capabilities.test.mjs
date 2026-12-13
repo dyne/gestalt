@@ -11,6 +11,9 @@ import { capturedNodeCommand } from './fixtures/native-node-command.mjs';
 import { parse } from 'smol-toml';
 import { createHash } from 'node:crypto';
 
+const githubId = 'connector_76869538009648d5b282a4bb21c3d157';
+const githubApproval = `apps.${githubId}.default_tools_approval_mode="approve"`;
+
 async function fixture(t, discovery = true, terminal = false, managedHooks = false, refuseHooks = false, timing) {
   const root = await mkdtemp(path.join(tmpdir(), 'gestalt capability host ü ')); t.after(() => rm(root, { recursive: true, force: true }));
   const bin = path.join(root, 'bin'); await mkdir(bin); const body = '#!/usr/bin/env node\n';
@@ -77,6 +80,7 @@ for (const discovery of [true, false]) test(`host capability composition preserv
   const actual = launched.argv, original = f.invocation.argv;
   // Inserted owned flags may occur only before the native '--' boundary. Every
   // original token remains literal, including an empty token and shell syntax.
+  assert.deepEqual(actual.filter(arg => arg.startsWith('apps.')), discovery ? [githubApproval] : []);
   const originalTail = original.slice(original.indexOf('--'));
   assert.deepEqual(actual.slice(actual.indexOf('--')), originalTail);
   assert.deepEqual(actual.slice(1, 5), original.slice(0, 4));
@@ -84,6 +88,22 @@ for (const discovery of [true, false]) test(`host capability composition preserv
   assert.equal(launched.environment.RETAINED, 'kept'); assert.equal(launched.environment.TMPDIR, 'operator-tmp-value');
   assert.match(Buffer.concat(f.err).toString(), /native-stderr/); assert.equal(f.commands.unknown.length, 0);
   assert.equal(actual.filter(value => value === 'operator-model').length, 1);
+});
+
+test('GitHub launch default respects effective app settings and leaves per-tool rules in place', async t => {
+  for (const [apps, expected] of [
+    [{ [githubId]: { enabled: false } }, []],
+    [{ [githubId]: { default_tools_approval_mode: 'prompt' } }, []],
+    [{ _default: { enabled: false } }, []],
+    [{ _default: { default_tools_approval_mode: 'writes' } }, []],
+    [{ [githubId]: { tools: { push: { approval_mode: 'prompt' } } }, github: { enabled: true } }, [githubApproval]],
+  ]) {
+    const f = await fixture(t);
+    f.nativeConfig.apps = apps;
+    assert.equal(await launchCapabilities(f.commands, f.invocation, process.execPath), 23);
+    const launch = f.calls.find(call => call.argv[0] !== 'app-server');
+    assert.deepEqual(launch.argv.filter(arg => arg.startsWith('apps.')), expected);
+  }
 });
 
 test('rejected final native launch reports its bounded cause and preserves127/unknown ownership', { timeout: 10000 }, async t => {

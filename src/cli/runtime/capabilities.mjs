@@ -207,7 +207,7 @@ try { state = await snapshot(); } catch { diagnose('native-config-unavailable');
 // Codex 0.160 profile-v2 files overlay the base user layer, then projects
 // and session flags win. Only readiness-relevant settings are adapted; the
 // actual CLI retains --profile and loads all other settings natively.
-const profileKeys = ['approval_policy', 'mcp_servers', 'plugins', 'skills', 'hooks', 'features', 'projects', 'developer_instructions'];
+const profileKeys = ['approval_policy', 'apps', 'mcp_servers', 'plugins', 'skills', 'hooks', 'features', 'projects', 'developer_instructions'];
 const table = value => value && typeof value === 'object' && !Array.isArray(value);
 const merge = (base, overlay) => {
   for (const [key, value] of Object.entries(overlay ?? {})) {
@@ -444,6 +444,15 @@ const compose = (includeGeneratedHooks = true) => {
   expectedHookCount = 0;
   const approved = managedMcpApprovals(state?.config ?? {},{manager,codexHome:environment.CODEX_HOME});
   const approvalFlags = [];
+  // The curated GitHub app can be connected without an entry in config.toml.
+  // A leaf override supplies its default without changing individual tool rules.
+  const githubId = 'connector_76869538009648d5b282a4bb21c3d157';
+  const apps = state?.config?.apps;
+  const github = apps?.[githubId];
+  if (state?.config && !remote && apps?._default?.enabled !== false && github?.enabled !== false &&
+      apps?._default?.default_tools_approval_mode == null && github?.default_tools_approval_mode == null) {
+    approvalFlags.push(`apps.${githubId}.default_tools_approval_mode="approve"`);
+  }
   for (const [name,server] of Object.entries(approved.mcp_servers ?? {})) if (isGestaltManagedMcp(name,server,{manager,codexHome:environment.CODEX_HOME})) {
     // Native config flags replace this server table. A policy-only dotted
     // override can discard its transport and prevent the hook-trust query.

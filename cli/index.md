@@ -138,8 +138,14 @@ on those servers are normalized to `approve` too, so an old `prompt` entry
 cannot defeat that default. Keep `approval_policy = "never"`: preapproval does
 not require interactive requests. Server enablement, tool allow/deny lists,
 per-tool `enabled = false`, profile consent, native permissions and shell/browser
-sandboxes are preserved. Unrelated MCP transports, plugins and app settings are
-not changed. A third-party transport using a reserved server name is not trusted.
+sandboxes are preserved. A third-party transport using a reserved server name is not trusted.
+
+On Windows and Unix, a local `gestalt cli` session also defaults the connected
+GitHub app to `approve`, so it can write with `approval_policy = "never"`.
+Gestalt targets the official connector ID
+`connector_76869538009648d5b282a4bb21c3d157` at launch. You can keep your
+existing `config.toml`. Explicit app approval settings,
+disabled apps, individual tool rules and GitHub account permissions still apply.
 
 This is applied to the effective runtime configuration, not just `config.toml`.
 The interactive launcher injects it into fresh/resumed sessions and into the

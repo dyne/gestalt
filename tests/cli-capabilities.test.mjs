@@ -11,6 +11,9 @@ const source = await readFile(manager, 'utf8');
 const shellFunction = 'launch_cli_with_capabilities() {' + source.split('launch_cli_with_capabilities() {')[1].split('\ncommand_cli()')[0];
 const program = source.split('launch_cli_with_capabilities() {')[1].split("<<'NODE'\n")[1].split('\nNODE\n')[0];
 
+const githubId = 'connector_76869538009648d5b282a4bb21c3d157';
+const githubApproval = `apps.${githubId}.default_tools_approval_mode="approve"`;
+
 async function fixture(mode, args = []) {
   const root = await mkdtemp(join(tmpdir(), 'capability cli startup '));
   const bin = join(root, 'bin');
@@ -96,7 +99,7 @@ ${managerStubScratchRuntime(source)}
 require('node:fs').appendFileSync(process.env.FIXTURE_ROOT + '/ensure.jsonl', JSON.stringify(process.argv.slice(2)) + '\\n');
 process.exit(1);
 `, { mode: 0o755 });
-  await writeFile(join(root, 'private.config.toml'), '[features]\nhooks=true\n');
+  await writeFile(join(root, 'private.config.toml'), `[features]\nhooks=true\n[apps.${githubId}]\ndefault_tools_approval_mode="prompt"\n`);
   const viaShell = mode === 'signal-passthrough';
   const command = viaShell ? 'bash' : process.execPath;
   const launchArgs = viaShell ? ['-c', 'codex_home=$FIXTURE_ROOT\ngestalt_home=$FIXTURE_ROOT\nmanager_target=$GESTALT_MANAGER_BIN\n' + shellFunction + '\nlaunch_cli_with_capabilities \"$@\"', '--', ...args] : ['--input-type=module', '-', ...args];
@@ -126,6 +129,8 @@ for (const mode of ['healthy', 'config-unavailable', 'hooks-unavailable', 'incom
     try {
       assert.equal(result.code, 0, result.stderr);
       assert.equal(result.launches.length, 1);
+      assert.deepEqual(result.launches[0].filter(arg => arg.startsWith('apps.')),
+        mode === 'config-unavailable' ? [] : [githubApproval]);
       const launch = result.launches[0];
       assert.deepEqual(launch.slice(0, 5), ['--no-daemon', ...args.slice(0, 4)]);
       assert.deepEqual(launch.slice(-2), ['--', 'prompt with spaces']);
@@ -156,6 +161,7 @@ test('cwd/profile and explicit scalar keep native parse scope without generated 
     const launch = result.launches[0];
     assert.deepEqual(launch.slice(1, args.length), args.slice(0, -1));
     assert.equal(launch.at(-1), 'question');
+    assert.ok(!launch.includes(githubApproval), 'named profile requests GitHub approval prompts');
     assert.equal(launch.filter(arg => arg.startsWith('developer_instructions=')).length, 1);
     const read = JSON.parse(await readFile(join(result.root, 'read.json'), 'utf8'));
     assert.equal(read.params.cwd, tmpdir());

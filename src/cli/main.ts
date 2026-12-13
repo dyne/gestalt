@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import type { Writable } from 'node:stream';
-import { realpathSync } from 'node:fs';
+import { realpathSync, statSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runCli } from './dispatch.ts';
 import type { Bytes, CommandInvocation, CommandStreams, OwnedProcessPort } from './contracts.ts';
@@ -13,6 +13,7 @@ export { scratchHookHandler as associateSessionScratch } from './runtime/scratch
 export const SESSION_SCRATCH_API_VERSION = 1;
 
 declare const GESTALT_BUILD_VERSION: string;
+declare const GESTALT_BUILD_ORG_PLAN_GOAL: string;
 declare const GESTALT_BUILD_HELP: string;
 export const UPDATED_MANAGER_API_VERSION = 1;
 export const UPDATED_MANAGER_API_CAPABILITIES = ['host-filesystem-v1', 'async-owned-commands-v1', 'cancellation-v1'] as const;
@@ -52,6 +53,14 @@ export async function main(): Promise<number> {
   const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
   const subcommand = process.argv[2];
   let argv = process.argv.slice(2);
+  if (subcommand === '/org-plan-goal' || (subcommand === 'cli' && argv[1] === '/org-plan-goal')) {
+    const args = argv.slice(subcommand === 'cli' ? 2 : 1);
+    if (args.length !== 1) throw new Error('usage: gestalt cli /org-plan-goal PLAN.org');
+    const path = realpathSync(args[0]!);
+    if (!/\.org$/i.test(path) || !statSync(path).isFile()) throw new Error('select an existing .org file');
+    await streams.stdout(Buffer.from('/goal ' + GESTALT_BUILD_ORG_PLAN_GOAL.replace('{plan}', () => JSON.stringify(path)) + '\n'));
+    return 0;
+  }
   const environment = { ...process.env };
   delete environment.GESTALT_LAUNCH_SKILL_RULES;
   if (subcommand === 'doctor') {

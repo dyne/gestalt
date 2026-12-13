@@ -26,6 +26,7 @@ export async function buildCli(root, output = join(root, 'dist/cli/gestalt.mjs')
       "import { createRequire as bundledCreateRequire } from 'node:module';",
       'const require = bundledCreateRequire(import.meta.url);'].join('\n') },
     define: { GESTALT_BUILD_VERSION: JSON.stringify(managerVersion(source)), GESTALT_BUILD_HELP: JSON.stringify(managerHelp(source)),
+      GESTALT_BUILD_ORG_PLAN_GOAL: JSON.stringify(/^readonly GESTALT_ORG_PLAN_GOAL='([^']+)'$/m.exec(source)[1]),
       GESTALT_BUILD_SOURCE_EXCLUSIONS: JSON.stringify(managerSourceExclusions(source)) },
   });
   await chmod(output, 0o755);

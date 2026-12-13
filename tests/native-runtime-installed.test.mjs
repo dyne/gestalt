@@ -344,12 +344,24 @@ test('actual compiled CLI uses accepted Agents, fresh/resume native sessions and
   f.retain(); // preserve v2 logical/physical associations even on an assertion failure
   const observedEnvironment = { ...f.environment, NODE_OPTIONS: '--import=' + pathToFileURL(path.join(artifactRoot, 'spawn-capture.mjs')).href,
     GESTALT_SLICE_CODEX_BINARY: codex.executable, GESTALT_SLICE_SPAWN_CAPTURE: path.join(process.env.GESTALT_NATIVE_RUNTIME_EVIDENCE || build, 'fresh-native-spawn.jsonl') };
-  const fresh = await managerCommand(f, ['cli', '--', 'exec', '--skip-git-repo-check', '--json', '-C', workspace, 'NATIVE_FRESH'], observedEnvironment, 540000, 'fresh-command-boundary.json');
-  await evidence('actual-cli-fresh.json', { observedAt: new Date().toISOString(), platform: process.platform, fresh, syntheticModel: true, realModelAdoptionClaimed: false });
+  const freshArgs = ['exec', '--skip-git-repo-check', '--json', '-C', workspace, 'NATIVE_FRESH'];
+  let sessionPermissions = [];
+  let fresh = await managerCommand(f, ['cli', '--', ...freshArgs], observedEnvironment, 540000, 'fresh-command-boundary.json');
+  if (process.platform === 'win32' && fresh.status === 1 &&
+      fresh.stderr.includes('windows unelevated restricted-token sandbox cannot enforce split filesystem read restrictions directly; refusing to run unsandboxed')) {
+    // Older Windows backends must reject the installed profile before starting
+    // a turn. Still exercise real fresh/resume sessions on this standard account.
+    assert.equal(config.default_permissions, 'workspace-git');
+    assert.equal(requests.length, 0, 'a refused sandbox must not reach the model');
+    await evidence('actual-cli-workspace-git-refusal.json', { fresh, modelRequests: requests.length });
+    sessionPermissions = ['-c', 'default_permissions=":workspace"'];
+    fresh = await managerCommand(f, ['cli', '--', ...sessionPermissions, ...freshArgs], observedEnvironment, 540000, 'workspace-fresh-command-boundary.json');
+  }
+  await evidence('actual-cli-fresh.json', { observedAt: new Date().toISOString(), platform: process.platform, fresh, sessionPermissions, syntheticModel: true, realModelAdoptionClaimed: false });
   assert.equal(fresh.status, 0, fresh.stderr);
   const events = fresh.stdout.split('\n').flatMap(line => { try { return [JSON.parse(line)]; } catch { return []; } });
   const threadId = events.find(value => value.type === 'thread.started')?.thread_id; assert.ok(threadId, 'native thread.started identity is required');
-  const resumed = await managerCommand(f, ['cli', '--', '-C', workspace, 'exec', 'resume', '--skip-git-repo-check', '--json', threadId, 'NATIVE_RESUME'], f.environment, 540000);
+  const resumed = await managerCommand(f, ['cli', '--', ...sessionPermissions, '-C', workspace, 'exec', 'resume', '--skip-git-repo-check', '--json', threadId, 'NATIVE_RESUME'], f.environment, 540000);
   await evidence('actual-cli-resume.json', { observedAt: new Date().toISOString(), platform: process.platform, threadId, resumed, syntheticModel: true, realModelAdoptionClaimed: false });
   assert.equal(resumed.status, 0, resumed.stderr); assert.ok(requests.length >= 2, 'actual native turns must reach the synthetic fixture');
   const markers = [];

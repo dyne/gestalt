@@ -55,6 +55,16 @@ For example, `target` matches a directory named `target`, and `.yarn/cache`
 matches that pair of components while leaving `.yarn/patches` visible.
 Apply the source tree's own ignore rules as well.
 
+## Give the current supervisor an Org Plan goal
+
+Run `gestalt cli /org-plan-goal ".gestalt/my plan.org"` in PowerShell or a Unix
+shell. Paste the printed line into the current Codex conversation to activate
+its native thread goal. An agent can also run the command to obtain the objective.
+Inside an already-running Gestalt CLI conversation, enter
+`!gestalt cli /org-plan-goal ".gestalt/my plan.org"` to share the generated
+text with the current agent. Then ask it to set that thread goal, or paste the
+printed `/goal` command yourself.
+
 ## Launch Codex
 
 ```sh

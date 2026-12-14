@@ -5,9 +5,9 @@ import { managedToolApproval, managedMcpApprovals, isGestaltManagedMcp } from '.
 import { managedChild } from './child.ts';
 import { scratchEnvironment, scratchJson, scratchBorrow, scratchRelease } from './scratch-runtime.mjs';
 import { createInterface } from 'node:readline';
-import { readFile, realpath, access } from 'node:fs/promises';
+import { readFile, realpath, access, mkdtemp } from 'node:fs/promises';
 import { constants } from 'node:fs';
-import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { nodeHookCommand, associationHookProgram } from './hook-command.mjs';
@@ -52,6 +52,7 @@ const budget = globalThis.process.platform === 'win32' ? 10000 : 5000;
 let readinessDeadline = Date.now() + budget;
 let currentChild;
 let playwrightController;
+let windowsTemporaryDirectory;
 let interrupted = false;
 let interruptionCode = 130;
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => {
@@ -518,12 +519,19 @@ async function checkWindowsSandbox() {
       const location = relative(resolve(cwd, root), environment.CODEX_HOME);
       return location === '' || !isAbsolute(location) && location !== '..' && !location.startsWith('..' + sep);
     })) throw new Error('an additional writable directory includes CODEX_HOME');
+    if (Object.hasOwn(environment, scratchNames[0]) && !windowsTemporaryDirectory) {
+      // The Windows sandbox grants its own ACL entries to writable temp roots.
+      // Keep that grant on a payload directory below the private lease metadata.
+      windowsTemporaryDirectory = await mkdtemp(join(environment.TEMP, 'codex-'));
+      for (const name of scratchNames.slice(1)) environment[name] = windowsTemporaryDirectory;
+    }
     const overrides = [...(state?.sandboxOverrides ?? []), ...(sandboxMode ? [`sandbox_mode=${toml(sandboxMode)}`] : [])];
     const unverified = commands.unknown.length;
     // The Windows restricted-token backend only accepts the server's default output limit.
     await verifyWindowsSandbox(environment, command => snapshot(overrides, false, false, Date.now() + 15000,
       request => request('command/exec', { command, cwd, timeoutMs: 10000 })));
-    if (commands.unknown.length !== unverified) throw new Error('sandbox probe process cleanup could not be verified');
+    const cleanup = commands.unknown[unverified];
+    if (cleanup) throw new Error(`sandbox probe process cleanup could not be verified: ${cleanup.reason}`);
     return true;
   } catch (error) {
     const reason = String(error?.message ?? error).replace(/[\r\n\0]/g, ' ').slice(0, 512);

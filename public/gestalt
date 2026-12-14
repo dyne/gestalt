@@ -6121,9 +6121,8 @@ invoke_codex_component() (
   local executable=$1
   shift
   unset CODEX_MANAGED_BY_VITE_PLUS CODEX_MANAGED_BY_PNPM CODEX_MANAGED_BY_NPM CODEX_MANAGED_BY_BUN
-  export CODEX_HOME="$codex_home" GESTALT_HOME="$gestalt_home"
-  export PATH="$gestalt_home/bin:$codex_home/bin${PATH:+:$PATH}"
-  exec "$executable" "$@"
+  CODEX_HOME="$codex_home" GESTALT_HOME="$gestalt_home" PATH="$gestalt_home/bin:$codex_home/bin${PATH:+:$PATH}" \
+    exec "$executable" "$@"
 )
 
 codex_component_unavailable() {
@@ -6158,7 +6157,7 @@ codex_component() {
     codex_component_unavailable "$mode" "could not read help from $selected"
     return
   fi
-  if ! grep -Eq "^  $action[[:blank:]]{2,}" <<< "$help"; then
+  if ! grep -Eq "^  ${action}[[:blank:]]{2,}" <<< "$help"; then
     codex_component_unavailable "$mode" "the selected Codex does not advertise 'codex $action'; check its installation method with 'gestalt codex version'"
     return
   fi

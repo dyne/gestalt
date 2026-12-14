@@ -274,9 +274,9 @@ test('native read hooks preserve shared and Unix code and the reviewed Windows o
   const [windowsOwnership, entryPoints] = splitAt(ownershipTail, '\n#endif\n\n#ifndef _WIN32\nint main(');
   const [unixMain, windowsMain] = splitAt(entryPoints, windowsEntry);
 
-  // These regions match the accepted 283c74b helper before the Windows byte-input correction.
+  // Shared and Unix code still matches the accepted 283c74b helper.
   assert.equal(digest(sharedAndUnix + unixMain), 'c33fde90b40c0e60d1376dd9d617ac3109d620e8a869a898959e846567cd39ac');
-  assert.equal(digest(windowsMain), '284f6d2b86dc0ee89bb2ab7bc575bac190c14c88f2289053411548f7d0215b4b');
-  // Only the Windows ownership region is re-sealed for the reviewed byte-input worker (source SHA-256 8b8499245e42).
-  assert.equal(digest(windowsOwnership), '67c94f4bda37b138897f671aae5e044f51c7a0c2c33454559dcf865d3028dc6c');
+  // The Windows entry and ownership regions include the caller-console launch mode.
+  assert.equal(digest(windowsMain), '7cf1fc2aca5043aca432affae52b3c861444e10df2cd4ae5d6f5b06d31cf8cb2');
+  assert.equal(digest(windowsOwnership), 'dcd68151250fcc2936a549b2213a3ef162225245d6086a165f2632054df7f953');
 });

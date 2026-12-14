@@ -192,7 +192,7 @@ and Mobile share `$GESTALT_HOME/org-plan-models.json` (normally
 }
 ```
 
-Choose IDs and thinking depths supported by your Codex catalog. Explicit pairs
+Run `codex debug models` to find supported IDs and thinking depths. Explicit pairs
 in the plan take precedence. Run `org-plan role-settings PLAN L1_ID` or
 `org-plan role-settings PLAN --terminal` to see the selected pair.
 

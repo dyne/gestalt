@@ -8,6 +8,7 @@ import { resultStatus, RuntimeCommands } from './commands.ts';
 import { launchCapabilities } from './capabilities.mjs';
 
 const administrative = ['-h', '--help', '-V', '--version', 'help', 'login', 'logout', 'plugin', 'mcp', 'doctor', 'features', 'completion'];
+const sessionCommands = ['agents', 'exec', 'e', 'review', 'resume', 'fork', 'app-server', 'sandbox'];
 export function cliHandler(owned = false, port?: OwnedProcessPort, useHostConsole = false): CommandHandler {
   return async (invocation, streams) => {
     let commands: RuntimeCommands | undefined, unlisten: (() => void) | undefined;
@@ -15,7 +16,9 @@ export function cliHandler(owned = false, port?: OwnedProcessPort, useHostConsol
     let prepared = false;
     try {
       const argv = invocation.argv[0] === '--' ? invocation.argv.slice(1) : invocation.argv;
-      const admin = administrative.includes(argv[0] ?? '');
+      const command = argv[0] ?? '';
+      const commandHelp = argv.length === 2 && sessionCommands.includes(command) && ['-h', '--help'].includes(argv[1]!);
+      const admin = administrative.includes(command) || commandHelp;
       const paths = await setupPaths(invocation.environment);
       const inherited = { ...invocation.environment };
       const pathKeys = Object.keys(inherited).filter(key => process.platform === 'win32' ? key.toUpperCase() === 'PATH' : key === 'PATH');

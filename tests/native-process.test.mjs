@@ -189,14 +189,15 @@ test('repeated fast normal exits settle the same owned process handle and preser
 test('Windows final process-handle timeout or failure remains unknown despite empty job and settled output', { skip: process.platform !== 'win32', timeout: 60000 }, async t => {
   const source = await readFile(path.join(root, 'src/cli/platform/native/owned-process.c'), 'utf8');
   const wait = 'WaitForSingleObject(process.hProcess, 5000)';
-  assert.equal(source.split(wait).length, 2, 'Inject only the final same-handle wait');
+  const finalWait = `DWORD root_wait = ${wait};`;
+  assert.equal(source.split(finalWait).length, 2, 'Inject only the final same-handle wait');
   for (const [name, expression, expected] of [
     ['timeout', '(DWORD)WAIT_TIMEOUT', /wait=258 error=0/],
     ['failure', '(SetLastError(ERROR_INVALID_HANDLE), (DWORD)WAIT_FAILED)', /wait=4294967295 error=6/],
   ]) {
     // A test-only source copy forces just the final wait result after real job
     // accounting/output settlement. The primary helper and its proof are intact.
-    const injected = source.replace(wait, `(GetEnvironmentVariableW(L"GESTALT_TEST_FINAL_WAIT", NULL, 0) ? ${expression} : ${wait})`);
+    const injected = source.replace(finalWait, `DWORD root_wait = (GetEnvironmentVariableW(L"GESTALT_TEST_FINAL_WAIT", NULL, 0) ? ${expression} : ${wait});`);
     const fixtureRoot = path.join(artifact, name);
     const file = await stageOwnedProcessSource(root, fixtureRoot, injected);
     const fixtureHelper = await buildOwnedProcess(fixtureRoot, path.join(fixtureRoot, 'bin'));

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { createInterface } from 'node:readline';
 import { Readable } from 'node:stream';
 import test from 'node:test';
-import { launchCapabilities } from '../src/cli/runtime/capabilities.mjs';
+import { launchCapabilities as launchPlatformCapabilities } from '../src/cli/runtime/capabilities.mjs';
 import { RuntimeCommands } from '../src/cli/runtime/commands.ts';
 import { capturedNodeCommand } from './fixtures/native-node-command.mjs';
 import { parse } from 'smol-toml';
@@ -13,6 +13,11 @@ import { createHash } from 'node:crypto';
 
 const githubId = 'connector_76869538009648d5b282a4bb21c3d157';
 const githubApproval = `apps.${githubId}.default_tools_approval_mode="approve"`;
+
+// Exercise the shared capability path on every host. The Windows admission
+// cases pass their platform explicitly and use a controlled sandbox response.
+const launchCapabilities = (commands, invocation, manager, platform = 'linux') =>
+  launchPlatformCapabilities(commands, invocation, manager, platform);
 
 async function fixture(t, discovery = true, useHostConsole = false, managedHooks = false, refuseHooks = false, timing) {
   const root = await mkdtemp(path.join(tmpdir(), 'gestalt capability host ü ')); t.after(() => rm(root, { recursive: true, force: true }));

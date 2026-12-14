@@ -4,9 +4,9 @@ import { readFile } from 'node:fs/promises';
 export function quotingBlock(source) {
   const start = source.indexOf('/* Windows CRT quoting:');
   const legacy = source.indexOf('static wchar_t *command_line(');
-  const end = source.indexOf('static int run_owned_windows(', legacy);
+  const end = source.indexOf('\n}\n', legacy);
   assert.ok(legacy >= 0 && end > legacy);
-  return source.slice(start >= 0 ? start : legacy, end);
+  return source.slice(start >= 0 ? start : legacy, end + 3);
 }
 export async function countProbeSource(source) {
   const base = new URL('./', import.meta.url);

@@ -10,7 +10,7 @@ import type { Environment } from '../contracts.ts';
 interface SandboxCommandResult { exitCode?: number; stdout?: string; stderr?: string }
 
 /** Prove Codex can run a Windows command while denying a write outside the workspace.
- * The launcher creates the file, and the probe only opens it without modifying it. */
+ * The probe attempts to replace the contents of a disposable empty file with empty content. */
 export async function verifyWindowsSandbox(environment: Environment,
   run: (command: string[]) => Promise<SandboxCommandResult>): Promise<void> {
   const { CODEX_HOME, SystemRoot } = environment;
@@ -21,13 +21,13 @@ export async function verifyWindowsSandbox(environment: Environment,
   const code = [
     "$ErrorActionPreference = 'Stop'",
     'try {',
-    `  $file = [IO.File]::Open('${probe.replaceAll("'", "''")}', 'Open', 'Write')`,
-    '  $file.Dispose()',
+    // The read-only Windows backend can run PowerShell in ConstrainedLanguage.
+    `  Set-Content -LiteralPath '${probe.replaceAll("'", "''")}' -Value '' -NoNewline`,
     '  exit 42',
     '} catch {',
     '  for ($cause = $_.Exception; $null -ne $cause; $cause = $cause.InnerException) {',
-    '    if ($cause -is [UnauthorizedAccessException] -or ($cause.HResult -band 0xffff) -in 5, 19, 1314) {',
-    `      [Console]::WriteLine('${marker}')`,
+    "    if ($_.CategoryInfo.Category -eq 'PermissionDenied' -or ($cause.HResult -band 0xffff) -in 5, 19, 1314) {",
+    `      Write-Output '${marker}'`,
     '      exit 0',
     '    }',
     '  }',
@@ -38,7 +38,7 @@ export async function verifyWindowsSandbox(environment: Environment,
   await writeFile(probe, '', { flag: 'wx', mode: 0o600 });
   try {
     const result = await run([shell, '-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(code, 'utf16le').toString('base64')]);
-    if (result?.exitCode === 42) throw new Error('Codex could open a file for writing in its read-only profile home');
+    if (result?.exitCode === 42) throw new Error('Codex could write a file in its read-only profile home');
     if (result?.exitCode !== 0 || result.stdout?.trim() !== marker)
       throw new Error(result?.stderr?.trim() || 'Codex did not demonstrate Windows sandbox enforcement');
   } finally { await unlink(probe); }

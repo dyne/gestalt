@@ -371,6 +371,13 @@ test('actual compiled CLI uses accepted Agents, fresh/resume native sessions and
   for (const id of await readdir(path.join(workspace, 'tmp/sessions'))) if (id.startsWith('cli-')) markers.push(JSON.parse(await readFile(path.join(workspace, 'tmp/sessions', id, '.gestalt-owner.json'), 'utf8')));
   const associated = markers.filter(marker => marker.providerThreads.some(value => value.provider === 'codex' && value.threadId === threadId));
   assert.equal(associated.length, 2, 'fresh and resume must associate the actual native thread with distinct invocation owners'); assert.notEqual(associated[0].ownerId, associated[1].ownerId);
+  if (process.platform === 'win32') for (const { ownerId } of associated) {
+    const owner = path.join(workspace, 'tmp/sessions', ownerId);
+    const entries = await readdir(owner, { withFileTypes: true });
+    assert.equal(entries.filter(entry => entry.isDirectory() && entry.name.startsWith('codex-')).length, 1,
+      'Codex receives a writable temporary directory separate from the owner metadata');
+    assert.ok(!entries.some(entry => entry.name === '.controller-lock'), 'the sandbox leaves the owner eligible for release');
+  }
   const afterProfile = await readFile(path.join(f.root, 'Codex/config.toml'));
   const retainedBytes = bytes => ({ bytes: bytes.length, sha256: hash(bytes), truncated: bytes.length > 65536, base64: bytes.subarray(0, 65536).toString('base64') });
   await evidence('actual-cli-session-observations.json', { observedAt: new Date().toISOString(), platform: process.platform,

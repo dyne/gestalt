@@ -74,9 +74,13 @@ npx gestalt cli --help
 ```
 
 On native Windows x64, use `gestalt.cmd cli` from PowerShell or cmd if the shell
-needs the explicit npm shim. Codex uses the same console after you select a skill
-profile. The existing Codex arguments still apply. For
-example, `gestalt cli -- resume` passes `resume` to Codex, and
+needs the explicit npm shim. After you select a skill profile, choose **Elevated**
+(the default) or **MXC** (experimental). Gestalt checks the selected sandbox
+before it opens Codex in the same console. The choice applies to this session.
+See [Windows sandbox permissions](./configuration.md#workspace-and-git-permissions).
+
+The existing Codex arguments still apply. For example,
+`gestalt cli -- resume` passes `resume` to Codex, and
 `gestalt cli -- app-server --stdio` starts its stdio AppServer.
 
 Before launch, the command verifies that the prepared context-mode runtime and

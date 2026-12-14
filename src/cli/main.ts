@@ -6,6 +6,7 @@ import { runCli } from './dispatch.ts';
 import type { Bytes, CommandInvocation, CommandStreams, OwnedProcessPort } from './contracts.ts';
 import { createSetupHandlers } from './setup/commands.ts';
 import { createRuntimeHandlers } from './runtime/index.ts';
+import type { WindowsSandboxBackend } from './runtime/sandbox.ts';
 import { selectInteractiveRuntime } from './platform/interactive.ts';
 import { setupPaths } from './setup/context.ts';
 import { checkSkillProfileDirectories } from './skill-profiles/directories.ts';
@@ -63,6 +64,7 @@ export async function main(): Promise<number> {
   }
   const environment = { ...process.env };
   delete environment.GESTALT_LAUNCH_SKILL_RULES;
+  let windowsSandbox: WindowsSandboxBackend | undefined;
   if (subcommand === 'doctor') {
     const paths = await setupPaths(environment);
     await checkSkillProfileDirectories(paths.gestaltHome);
@@ -75,6 +77,7 @@ export async function main(): Promise<number> {
     if (!prepared) return 130;
     argv = [subcommand, ...prepared.argv];
     if (prepared.skillRules) environment.GESTALT_LAUNCH_SKILL_RULES = prepared.skillRules;
+    windowsSandbox = prepared.windowsSandbox;
   }
   // A direct Unix entry replaces itself before reading stdin or acquiring any
   // persistent JS-owned resource. An optional picker has already closed; the
@@ -87,7 +90,7 @@ export async function main(): Promise<number> {
   const ownershipHelper = packagedWindowsHelper();
   return runCli({ argv, cwd: process.cwd(), environment }, streams,
     metadata, { ...createSetupHandlers(metadata, undefined, false, undefined, process.platform, ownershipHelper),
-      ...createRuntimeHandlers(metadata, interactive && process.platform === 'win32', ownershipHelper) });
+      ...createRuntimeHandlers(metadata, interactive && process.platform === 'win32', ownershipHelper, windowsSandbox) });
 }
 
 // A digest-qualified import by an updating instance must have no CLI effects.

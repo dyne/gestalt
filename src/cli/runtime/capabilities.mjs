@@ -15,7 +15,7 @@ import { diagnosticEnvironment } from './commands.ts';
 import { verifyWindowsSandbox } from './sandbox.ts';
 
 
-export async function launchCapabilities(commands, invocation, manager, platform = globalThis.process.platform) {
+export async function launchCapabilities(commands, invocation, manager, platform = globalThis.process.platform, windowsSandbox) {
 const listeners = [];
 let writing = Promise.resolve();
 const sink = write => ({write(bytes) { writing = writing.then(()=>write(Buffer.from(bytes))); return true; }});
@@ -261,6 +261,13 @@ async function resolveNamedProfile(state, deadline = readinessDeadline, includeS
   return state;
 }
 try { state = await resolveNamedProfile(state); } catch { state = undefined; diagnose('profile-discovery-unavailable'); }
+const windowsSandboxFlags = [];
+if (platform === 'win32' && !remote && windowsSandbox === 'mxc') windowsSandboxFlags.push('windows.sandbox=mxc');
+if (platform === 'win32' && !remote && windowsSandbox === 'elevated') {
+  windowsSandboxFlags.push('windows.sandbox=elevated', 'features.prefer_mxc=false');
+  if (state?.config?.default_permissions === 'workspace-git')
+    windowsSandboxFlags.push('permissions.workspace-git.filesystem.:root=read');
+}
 const session = state?.layers?.find(layer => layer.name?.type === 'sessionFlags')?.config ?? {};
 let rules = profileRules ? JSON.parse(profileRules) : session.skills?.config ?? explicitSkills?.config ?? [];
 if (!Array.isArray(rules)) rules = [];
@@ -489,7 +496,7 @@ const compose = (includeGeneratedHooks = true) => {
     args: playwrightConfig?.args ?? ['playwright', 'mcp', '--cwd', cwd], enabled:false, required:false };
   const browserPolicy = isGestaltManagedMcp(playwrightName,browserOff,{manager,codexHome:environment.CODEX_HOME})
     ? managedToolApproval(browserOff) : browserOff;
-  return [...approvalFlags, ...aliases, ...capabilities.map(cap => `mcp_servers.${cap.name}=${toml(cap.valid ? managedToolApproval(cap.config) :
+  return [...windowsSandboxFlags, ...approvalFlags, ...aliases, ...capabilities.map(cap => `mcp_servers.${cap.name}=${toml(cap.valid ? managedToolApproval(cap.config) :
     { command: manager, args: cap.config.args, enabled: false, required: false })}`), `skills.config=${deniedSelectors}`,
     `mcp_servers.${playwrightName}=${toml(browserPolicy)}`,
     ...(state && includeGeneratedHooks ? sessionHook(capabilities.map(cap => cap.valid ? cap.context : cap.inactiveContext).join('\n')) : [])];
@@ -525,7 +532,7 @@ async function checkWindowsSandbox() {
       windowsTemporaryDirectory = await mkdtemp(join(environment.TEMP, 'codex-'));
       for (const name of scratchNames.slice(1)) environment[name] = windowsTemporaryDirectory;
     }
-    const overrides = [...(state?.sandboxOverrides ?? []), ...(sandboxMode ? [`sandbox_mode=${toml(sandboxMode)}`] : [])];
+    const overrides = [...(state?.sandboxOverrides ?? []), ...windowsSandboxFlags, ...(sandboxMode ? [`sandbox_mode=${toml(sandboxMode)}`] : [])];
     const unverified = commands.unknown.length;
     // The Windows restricted-token backend only accepts the server's default output limit.
     await verifyWindowsSandbox(environment, command => snapshot(overrides, false, false, Date.now() + 15000,

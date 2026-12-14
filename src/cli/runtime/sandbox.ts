@@ -8,6 +8,7 @@ import type { DiagnosticContext } from './diagnostics.ts';
 import type { Environment } from '../contracts.ts';
 
 interface SandboxCommandResult { exitCode?: number; stdout?: string; stderr?: string }
+export type WindowsSandboxBackend = 'elevated' | 'mxc';
 
 /** Prove Codex can run a Windows command while denying a write outside the workspace.
  * The probe attempts to replace the contents of a disposable empty file with empty content. */

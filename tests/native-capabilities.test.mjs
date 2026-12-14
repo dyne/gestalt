@@ -16,8 +16,8 @@ const githubApproval = `apps.${githubId}.default_tools_approval_mode="approve"`;
 
 // Exercise the shared capability path on every host. The Windows admission
 // cases pass their platform explicitly and use a controlled sandbox response.
-const launchCapabilities = (commands, invocation, manager, platform = 'linux') =>
-  launchPlatformCapabilities(commands, invocation, manager, platform);
+const launchCapabilities = (commands, invocation, manager, platform = 'linux', windowsSandbox) =>
+  launchPlatformCapabilities(commands, invocation, manager, platform, windowsSandbox);
 
 async function fixture(t, discovery = true, useHostConsole = false, managedHooks = false, refuseHooks = false, timing) {
   const root = await mkdtemp(path.join(tmpdir(), 'gestalt capability host ü ')); t.after(() => rm(root, { recursive: true, force: true }));
@@ -185,6 +185,37 @@ test('Windows preflight uses the requested workspace and backend before opening 
   assert.equal(f.consoleCalls.length, 1);
   assert.ok(f.calls.indexOf(invocation) < f.calls.indexOf(f.consoleCalls[0]));
   assert.deepEqual((await readdir(f.root)).filter(name => name.startsWith('.gestalt-sandbox-check-')), []);
+});
+
+for (const [windowsSandbox, defaultPermissions, expected] of [
+  ['elevated', 'workspace-git', ['windows.sandbox=elevated', 'features.prefer_mxc=false', 'permissions.workspace-git.filesystem.:root=read']],
+  ['mxc', 'workspace-git', ['windows.sandbox=mxc']],
+  ['elevated', 'operator', ['windows.sandbox=elevated', 'features.prefer_mxc=false']],
+]) test(`Windows sends the ${windowsSandbox} selection to preflight and Codex with ${defaultPermissions}`, async t => {
+  const f = await fixture(t, true, true);
+  f.invocation.environment.SystemRoot = 'C:\\Windows';
+  f.invocation.argv = [];
+  f.nativeConfig.default_permissions = defaultPermissions;
+  const file = path.join(f.root, 'config.toml');
+  const config = `default_permissions = "${defaultPermissions}"\n[permissions.${defaultPermissions}.filesystem]\n":root" = "deny"\n`;
+  await writeFile(file, config);
+  assert.equal(await launchCapabilities(f.commands, f.invocation, process.execPath, 'win32', windowsSandbox), 23);
+  assert.equal(f.sandboxCalls.length, 1);
+  assert.equal(f.consoleCalls.length, 1);
+  for (const { argv } of [f.sandboxCalls[0].invocation, f.consoleCalls[0]])
+    assert.deepEqual(argv.filter(argument => /^(windows\.sandbox|features\.prefer_mxc|permissions\.)/.test(argument)), expected);
+  assert.equal(await readFile(file, 'utf8'), config);
+});
+
+test('Windows blocks a selected MXC session when that backend is unavailable', async t => {
+  const f = await fixture(t, true, true, false, false, { probe: () => ({ error: { message: 'MXC is unavailable' } }) });
+  f.invocation.environment.SystemRoot = 'C:\\Windows';
+  f.invocation.argv = [];
+  assert.equal(await launchCapabilities(f.commands, f.invocation, process.execPath, 'win32', 'mxc'), 1);
+  assert.equal(f.sandboxCalls.length, 1);
+  assert.ok(f.sandboxCalls[0].invocation.argv.includes('windows.sandbox=mxc'));
+  assert.deepEqual(f.consoleCalls, []);
+  assert.match(Buffer.concat(f.err).toString(), /MXC is unavailable/);
 });
 
 test('Windows preflight uses sandbox settings from the selected Codex configuration profile', async t => {

@@ -13,10 +13,10 @@ import { FileSkillProfiles } from '../src/cli/skill-profiles/store.ts';
 import { skillCatalog } from '../src/cli/skill-profiles/catalog.ts';
 import { skillLaunchOptions } from '../src/cli/skill-profiles/launch-options.ts';
 import { profileSkillRules, reconcileSkills } from '../src/cli/skill-profiles/model.ts';
-import { editProfiles } from '../src/cli/skill-profiles/tui.ts';
+import { editProfiles, pickProfile } from '../src/cli/skill-profiles/tui.ts';
 import { parseProfileYaml, serializeProfileYaml } from '../src/cli/skill-profiles/yaml.ts';
 
-for (const [columns, rows] of [[80, 24], [52, 16]]) test(`the skill editor toggles, filters, and saves profiles at ${columns}×${rows}`, { timeout: 8000 }, async t => {
+function mockTerminal(t, columns, rows) {
   const terminal = new TerminalSimulator(columns, rows);
   const stdin = Object.assign(new EventEmitter(), { isTTY: true, isRaw: false,
     setRawMode(value) { this.isRaw = value; return this; }, pause() {}, resume() {}, setEncoding() {} });
@@ -26,14 +26,6 @@ for (const [columns, rows] of [[80, 24], [52, 16]]) test(`the skill editor toggl
   } }), { columns, rows, isTTY: true, getColorDepth: () => 24, hasColors: () => true });
   t.mock.getter(process, 'stdin', () => stdin);
   t.mock.getter(process, 'stdout', () => stdout);
-  const profiles = new Map();
-  const skills = [
-    { name: 'Atlas', path: path.resolve('atlas/SKILL.md'), enabled: false },
-    { name: 'Compass', path: path.resolve('compass/SKILL.md'), enabled: true },
-  ];
-  const editor = editProfiles({ list: async () => ({ profiles: [...profiles.values()], warnings: [] }),
-    discover: async () => ({ skills, warnings: [] }), defaults: async () => undefined,
-    save: async profile => { profiles.set(profile.name, profile); }, delete: async name => profiles.delete(name) });
   const press = key => stdin.emit('data', Buffer.from(key));
   async function frame(pattern) {
     for (let attempt = 0; attempt < 50; attempt++) {
@@ -43,6 +35,19 @@ for (const [columns, rows] of [[80, 24], [52, 16]]) test(`the skill editor toggl
     }
     assert.match(terminal.getScreenString(), pattern);
   }
+  return { press, frame };
+}
+
+for (const [columns, rows] of [[80, 24], [52, 16]]) test(`the skill editor toggles, filters, and saves profiles at ${columns}×${rows}`, { timeout: 8000 }, async t => {
+  const { press, frame } = mockTerminal(t, columns, rows);
+  const profiles = new Map();
+  const skills = [
+    { name: 'Atlas', path: path.resolve('atlas/SKILL.md'), enabled: false },
+    { name: 'Compass', path: path.resolve('compass/SKILL.md'), enabled: true },
+  ];
+  const editor = editProfiles({ list: async () => ({ profiles: [...profiles.values()], warnings: [] }),
+    discover: async () => ({ skills, warnings: [] }), defaults: async () => undefined,
+    save: async profile => { profiles.set(profile.name, profile); }, delete: async name => profiles.delete(name) });
   try {
     await frame(/› \[ \] Atlas/);
     press(' ');
@@ -86,6 +91,23 @@ for (const [columns, rows] of [[80, 24], [52, 16]]) test(`the skill editor toggl
     assert.deepEqual(profiles.get('team').skills.map(skill => skill.enabled), [false, false]);
     press('\x1b');
     await editor;
+  } finally { press('\x03'); }
+});
+
+for (const sandbox of ['elevated', 'mxc', 'cancel']) test(`the Windows profile picker handles ${sandbox}`, { timeout: 8000 }, async t => {
+  const { press, frame } = mockTerminal(t, 52, 16);
+  const profile = { name: 'work', skills: [] };
+  const picker = pickProfile({ profiles: [profile], warnings: [] }, true);
+  try {
+    await frame(/› work/);
+    press('\r');
+    assert.match(await frame(/› Elevated \(default\)/), /broad filesystem reads/);
+    if (sandbox === 'mxc') {
+      press('\x1b[B');
+      await frame(/› MXC \(experimental\)/);
+    }
+    press(sandbox === 'cancel' ? '\x1b' : '\r');
+    assert.deepEqual(await picker, sandbox === 'cancel' ? undefined : { kind: 'profile', profile, windowsSandbox: sandbox });
   } finally { press('\x03'); }
 });
 
@@ -133,6 +155,15 @@ test('launch strips Gestalt options and keeps native workspace, config and comma
   for (const options of [['exec'], ['--help'], ['--remote', 'ws://localhost:1234'], ['--no-skill-profile'], ['-c', 'skills.config=[]']])
     assert.equal(skillLaunchOptions(options, cwd).prompt, false);
   assert.equal(skillLaunchOptions([], cwd).prompt, true);
+  for (const options of [['-c', 'windows.sandbox=mxc'], ['--config=windows={sandbox="elevated"}'],
+    ['-c', 'features.prefer_mxc=false'], ['--enable=prefer_mxc'], ['--disable', 'prefer_mxc'],
+    ['-c', 'permissions.workspace-git.filesystem.:root=deny'], ['--permissions=operator']]) {
+    const result = skillLaunchOptions(options, cwd);
+    assert.equal(result.prompt, true);
+    assert.equal(result.explicitWindowsSandbox, true);
+    assert.deepEqual(result.argv, options);
+  }
+  assert.equal(skillLaunchOptions(['--', '--', '-c', 'windows.sandbox=mxc'], cwd).explicitWindowsSandbox, false);
   assert.throws(() => skillLaunchOptions(['--skill-profile', 'work', '-c', 'skills.config=[]'], cwd), /another skill override/);
 });
 

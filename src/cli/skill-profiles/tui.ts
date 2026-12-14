@@ -2,6 +2,7 @@ import { Box, Panel, Text, component, render, useApp, useInteraction, useShortcu
   useTerminalSize } from 'tuiuiu.js';
 import type { AppHandle, ComponentKeyProps, ScreenMode } from 'tuiuiu.js';
 import { PromptCancelledError } from 'tuiuiu.js/interaction';
+import type { WindowsSandboxBackend } from '../runtime/sandbox.ts';
 import { profileName, reconcileSkills } from './model.ts';
 import type { CatalogSkill, SkillEntry, SkillProfile } from './model.ts';
 
@@ -30,7 +31,8 @@ async function runTui(view: Parameters<typeof render>[0], screen: ScreenMode, mo
   finally { process.stdin.pause(); }
 }
 
-export type PickerChoice = { kind: 'none' | 'manage' } | { kind: 'profile'; profile: SkillProfile };
+type LaunchChoice = ({ kind: 'none' } | { kind: 'profile'; profile: SkillProfile }) & { windowsSandbox?: WindowsSandboxBackend };
+export type PickerChoice = LaunchChoice | { kind: 'manage' };
 
 type MenuRow = { value: string; label: string; group?: string; color?: string; disabled?: boolean; description?: string };
 type MenuProps = ComponentKeyProps & { rows: readonly MenuRow[]; limit: number; enabled?: boolean; initial?: string;
@@ -77,8 +79,8 @@ const ProfileMenu = component('ProfileMenu', ({ rows, limit, enabled = true, ini
   ]), ...(rows.length > limit ? [instructions(`${index + 1} of ${rows.length}`)] : []));
 });
 
-/** Choose a launch-only profile. Leaving the picker cancels the launch. */
-export async function pickProfile(list: ProfileList): Promise<PickerChoice | undefined> {
+/** Choose launch-only settings. Leaving the picker cancels the launch. */
+export async function pickProfile(list: ProfileList, askWindowsSandbox = false): Promise<PickerChoice | undefined> {
   let choice: PickerChoice | undefined;
   const choices = new Map<string, PickerChoice>([
     ...list.profiles.map(profile => [profile.name, { kind: 'profile', profile }] as const),
@@ -86,13 +88,27 @@ export async function pickProfile(list: ProfileList): Promise<PickerChoice | und
   const Picker = component('SkillProfilePicker', () => {
     const { exit } = useApp();
     const { rows } = useTerminalSize();
+    const [selected, setSelected] = useState<LaunchChoice | undefined>(undefined);
+    const profile = selected();
+    if (profile) return Panel({ title: 'Choose a Windows sandbox', borderStyle: 'round', borderColor: border, paddingX: 1 },
+      ProfileMenu({ key: 'windows-sandbox', limit: 2, initial: 'elevated', rows: [
+        { value: 'elevated', label: 'Elevated (default)' },
+        { value: 'mxc', label: 'MXC (experimental)', description: 'Requires MXC support on this Windows device' },
+      ], submit: value => { choice = { ...profile, windowsSandbox: value === 'mxc' ? 'mxc' : 'elevated' }; exit(); },
+      cancel: () => exit() }),
+      instructions('Elevated grants broad filesystem reads for this session. Workspace write limits still apply.'),
+      instructions('↑ ↓  Select    Enter  Start Codex    Esc  Cancel'));
     return Panel({ title: 'Choose a skill profile', borderStyle: 'round', borderColor: border, paddingX: 1 },
       ...list.warnings.slice(0, 2).map(warning => Text({ color: 'yellow', wrap: 'truncate' }, safeText(warning))),
       ProfileMenu({ key: 'profiles', limit: Math.max(3, rows - 11), ...(!list.profiles.length ? { initial: ':none' } : {}),
         rows: [...choices.keys()].map(value => ({ value, label: value === ':none'
           ? 'None'
           : value === ':manage' ? 'Manage skill profiles…' : value })),
-        submit: value => { choice = choices.get(value); exit(); }, cancel: () => exit(),
+        submit: value => {
+          const picked = choices.get(value);
+          if (askWindowsSandbox && picked && picked.kind !== 'manage') setSelected(picked);
+          else { choice = picked; exit(); }
+        }, cancel: () => exit(),
       }), instructions('↑ ↓  Select    Enter  Continue    Esc  Cancel'));
   });
   await runTui(() => Picker({ key: 'picker' }), 'inline');

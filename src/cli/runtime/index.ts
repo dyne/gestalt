@@ -4,6 +4,7 @@ import { skillsHandler, skillsTransferHandler } from './skills.ts';
 import { scratchHandler, scratchHookHandler } from './scratch.ts';
 import { appServerHandler } from './app-server.ts';
 import { cliHandler } from './cli.ts';
+import type { WindowsSandboxBackend } from './sandbox.ts';
 import { mobileHostSupport } from '../setup/mobile.ts';
 import { windowsSerenaHandler } from './serena/windows.ts';
 import type { CommandHandler } from '../contracts.ts';
@@ -17,7 +18,8 @@ function deferredTool(name: string): CommandHandler {
   };
 }
 
-export function createRuntimeHandlers(metadata: CliMetadata, useHostConsole = false, ownershipHelper?: string): CommandHandlers {
+export function createRuntimeHandlers(metadata: CliMetadata, useHostConsole = false, ownershipHelper?: string,
+  windowsSandbox?: WindowsSandboxBackend): CommandHandlers {
   return { ...createDiagnosticHandlers(metadata, undefined, ownershipHelper), skills: skillsHandler(metadata, ownershipHelper),
     'source-excludes': async (invocation, streams) => {
       if (invocation.argv.length) {
@@ -34,7 +36,7 @@ export function createRuntimeHandlers(metadata: CliMetadata, useHostConsole = fa
       await streams.stderr(Buffer.from('gestalt: clean requires Linux process and mount information\n'));
       return 1;
     },
-    cli: cliHandler(false, undefined, useHostConsole), '__cli-owned': cliHandler(true, undefined, useHostConsole),
+    cli: cliHandler(false, undefined, useHostConsole, windowsSandbox), '__cli-owned': cliHandler(true, undefined, useHostConsole),
     serena: process.platform === 'win32' ? windowsSerenaHandler(metadata, ownershipHelper) : deferredTool('serena'),
     playwright: deferredTool('playwright'),
     mobile: async (invocation, streams) => {

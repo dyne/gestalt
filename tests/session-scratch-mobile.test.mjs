@@ -80,7 +80,7 @@ for(const ending of ['EOF','SIGTERM','SIGKILL','cleanup-fence'])test('Mobile gua
     if(child)try{const fields=(await readFile('/proc/'+child.pid+'/stat','utf8')).split(') ').at(-1).split(' ');
       if(fields[19]===child.identity&&fields[0]!=='Z')process.kill(child.pid,'SIGTERM');}catch(error){if(!['ENOENT','ESRCH'].includes(error.code))throw error;}
     if(child)await until(async()=>{try{return (await readFile('/proc/'+child.pid+'/stat','utf8')).split(') ').at(-1).split(' ')[0]==='Z';}
-      catch(error){if(error.code==='ENOENT')return true;throw error;}},Boolean);
+      catch(error){if(['ENOENT','ESRCH'].includes(error.code))return true;throw error;}},Boolean);
   });
   child=await until(()=>readFile(observation,'utf8').then(JSON.parse),Boolean);
   assert.deepEqual(child.env,f.scratch.environment);assert.equal((await lease(own)).state,'active');

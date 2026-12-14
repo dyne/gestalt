@@ -353,14 +353,12 @@ test('actual compiled CLI uses accepted Agents, fresh/resume native sessions and
   if (process.platform === 'win32' && fresh.status === 1 &&
       fresh.stderr.includes('windows unelevated restricted-token sandbox cannot enforce split filesystem read restrictions directly; refusing to run unsandboxed')) {
     // Older Windows backends must reject the installed profile before starting
-    // a turn. Exercise fresh/resume with a test-only profile whose sole writable
-    // root is the Codex temp directory. The legacy backend grants a capability
-    // ACE to each writable root, including the workspace if it is writable.
+    // a turn. Use the built-in read-only sandbox for the fresh/resume smoke
+    // test, so the legacy backend leaves the fixture workspace ACL intact.
     assert.equal(config.default_permissions, 'workspace-git');
     assert.equal(requests.length, 0, 'a refused sandbox must not reach the model');
     await evidence('actual-cli-workspace-git-refusal.json', { fresh, modelRequests: requests.length });
-    sessionPermissions = ['-c', 'default_permissions="fixture-windows-temp"',
-      '-c', 'permissions.fixture-windows-temp.filesystem={":root"="read",":tmpdir"="write"}'];
+    sessionPermissions = ['-c', 'default_permissions=":read-only"'];
     fresh = await managerCommand(f, ['cli', '--', ...sessionPermissions, ...freshArgs], observedEnvironment, 540000, 'workspace-fresh-command-boundary.json');
   }
   await evidence('actual-cli-fresh.json', { observedAt: new Date().toISOString(), platform: process.platform, fresh, sessionPermissions, syntheticModel: true, realModelAdoptionClaimed: false });
@@ -378,7 +376,7 @@ test('actual compiled CLI uses accepted Agents, fresh/resume native sessions and
     const owner = path.join(workspace, 'tmp/sessions', ownerId);
     const entries = await readdir(owner, { withFileTypes: true });
     assert.equal(entries.filter(entry => entry.isDirectory() && entry.name.startsWith('codex-')).length, 1,
-      'Codex receives a writable temporary directory separate from the owner metadata');
+      'Codex receives a temporary directory separate from the owner metadata');
     assert.ok(!entries.some(entry => entry.name === '.controller-lock'), 'the sandbox leaves the owner eligible for release');
   }
   const afterProfile = await readFile(path.join(f.root, 'Codex/config.toml'));

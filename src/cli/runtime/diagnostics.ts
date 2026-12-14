@@ -10,6 +10,7 @@ import { probeSandbox, type SandboxReport } from './sandbox.ts';
 import { manageSkills } from './skills-owner.mjs';
 import { commandTarget } from '../platform/executables.ts';
 import { windowsSerenaInventory } from './serena/windows-install.ts';
+import { codexLaunchEnvironment } from './codex-environment.ts';
 
 async function json(file: string): Promise<any> {
   const info = await lstat(file);
@@ -35,9 +36,20 @@ export class DiagnosticContext {
     this.commands = new RuntimeCommands(invocation, streams, paths.manager, port);
   }
   async print(label: string, value: string): Promise<void> { await this.streams.stdout(Buffer.from(label.padEnd(24) + value + '\n')); }
+  codexEnvironment() { return codexLaunchEnvironment(this.invocation.environment, this.paths); }
+  resolveCodex() { return this.commands.resolve('codex', this.codexEnvironment()); }
+  async printCodexLauncher(): Promise<void> {
+    const launcher = await this.resolveCodex();
+    if (!launcher) return;
+    await this.print('Codex launcher', launcher);
+    try {
+      const { prefix } = await commandTarget(launcher);
+      if (prefix[0]) await this.print('Codex launcher entry', prefix[0]);
+    } catch { /* Leave the selected path visible for an unsupported shim. */ }
+  }
   /** Reject unsupported shims before asking the command owner to launch a probe. */
   async probeTarget(name: string): Promise<Awaited<ReturnType<typeof commandTarget>> | null> {
-    const executable = await this.commands.resolve(name);
+    const executable = name === 'codex' ? await this.resolveCodex() : await this.commands.resolve(name);
     if (!executable) return null;
     try { return await commandTarget(executable); } catch { return null; }
   }
@@ -46,7 +58,8 @@ export class DiagnosticContext {
     const target = await this.probeTarget(name);
     if (!target) return null;
     try {
-      const result = await this.commands.capture(target.executable, [...target.prefix, ...argv]);
+      const result = await this.commands.capture(target.executable, [...target.prefix, ...argv],
+        name === 'codex' ? this.codexEnvironment() : undefined);
       if (result.status !== 0) return null;
       // macOS may observe a successful command while complete lifetime remains
       // unknown. Diagnostics never delete state or turn that into a release.
@@ -78,7 +91,8 @@ export class DiagnosticContext {
     try { return JSON.parse(result); } catch { return null; }
   }
   async executableVersion(name: string): Promise<string | null> {
-    const executable = await this.commands.resolve(name); if (!executable) return null;
+    const executable = name === 'codex' ? await this.resolveCodex() : await this.commands.resolve(name);
+    if (!executable) return null;
     if (name === 'npm' && process.platform === 'win32' && path.basename(executable).toLowerCase() === 'npm.cmd') {
       // Node's bundled npm.cmd is a bespoke batch launcher. The sibling npm
       // package supplies its version without invoking or interpreting the wrapper.
@@ -167,6 +181,7 @@ export async function version(context: DiagnosticContext, metadata: Pick<CliMeta
   await manageSkills(skillsContext, 'status', 'version');
   const codexVersion = await context.executableVersion('codex');
   if (codexVersion !== null) await context.print('Codex CLI', codexVersion);
+  await context.printCodexLauncher();
   if (process.platform === 'win32') {
     let unavailable = 'NOT INSTALLED (optional)';
     const serena = await windowsSerenaInventory(context.paths.gestaltHome).catch(() => { unavailable = 'INVALID INSTALLATION'; return null; });
@@ -247,6 +262,7 @@ export async function doctor(context: DiagnosticContext, argv: readonly string[]
   for (const [command, label] of [['npm', 'npm'], ['codex', 'Codex CLI']] as const) {
     const value = await context.executableVersion(command); await context.print(label, value ?? 'MISSING OR UNVERIFIED'); if (value === null) failed = true;
   }
+  await context.printCodexLauncher();
   const marketplace = path.join(context.paths.codexHome, '.tmp/marketplaces', context.paths.marketplaceName);
   const setup = await optionalStat(path.join(marketplace, 'scripts/setup-agents.mjs')) || await optionalStat(path.join(marketplace, 'gestalt-setup.mjs')) || await optionalStat(path.join(marketplace, 'gestalt-setup.sh'));
   await context.print('Agents marketplace', setup?.isFile() ? 'present' : 'MISSING'); if (!setup?.isFile()) failed = true;
@@ -284,7 +300,8 @@ export async function doctor(context: DiagnosticContext, argv: readonly string[]
       }
     } catch { /* native doctor reports malformed or missing config */ }
     await context.streams.stdout(Buffer.from('\nCodex doctor\n'));
-    const result = await context.commands.capture(codex.executable, [...codex.prefix, ...args]); await context.streams.stdout(Buffer.from(result.stdout)); await context.streams.stderr(Buffer.from(result.stderr));
+    const result = await context.commands.capture(codex.executable, [...codex.prefix, ...args], context.codexEnvironment());
+    await context.streams.stdout(Buffer.from(result.stdout)); await context.streams.stderr(Buffer.from(result.stderr));
     if (result.status !== 0 || result.claim.kind !== 'released' && process.platform !== 'darwin') failed = true;
   }
   if (context.commandQueries && runtime && await optionalStat(path.join(runtime, 'cli.bundle.mjs'))) {

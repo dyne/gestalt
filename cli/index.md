@@ -18,7 +18,8 @@ running Gestalt on Windows.
 | --- | --- |
 | `gestalt install` | Install or reconcile Agents, context-mode, profiles and optional skills. Adds Mobile on Linux and macOS |
 | `gestalt agents install` / `gestalt agents update` | Set up or refresh only Agents and context-mode |
-| `gestalt update [COMPONENT]` | Update Gestalt core and installed optional components; optionally select one component group |
+| `gestalt update [COMPONENT]` | Update Gestalt, Codex, and installed optional components, or select one component |
+| `gestalt codex version\|doctor\|update` | Inspect or update the Codex installation Gestalt selects |
 | `gestalt update-restart` | From a supported Unix Mobile session, update and gracefully restart Mobile |
 | `gestalt cli [args…]` | Launch Codex with the isolated Gestalt home |
 | `gestalt source-excludes` | Print the shared source-discovery exclusions as a JSON array of directory suffixes |
@@ -356,23 +357,33 @@ gestalt update --help
 ```
 
 On native Windows, `gestalt update` refreshes the available core and reports
-deferred components. `gestalt update gestalt` selects that same core group.
+deferred components. `gestalt update gestalt` selects the Gestalt core group.
 Use `gestalt update serena` or `gestalt serena update` to update Serena
 separately. Selecting Playwright or Mobile explicitly is rejected before setup
 writes. Use `gestalt agents update` for only Agents and context-mode, or use the
 skills commands for collection-only maintenance. Start a new Codex session
 after updating so it discovers the new skill and runtime state.
 
-On Linux and macOS, a fresh default install records the full Git commit of the
-latest stable Gestalt Agents release in Codex's marketplace configuration.
+`gestalt version` and `gestalt doctor` print the Codex launcher selected with
+the Gestalt session's PATH. On Windows, version reporting can use the npm
+package manifest. Run `gestalt codex version` to execute that launcher, or
+`gestalt codex doctor` for Codex's own installation and update checks.
+
+`gestalt codex update` and `gestalt update codex` delegate to the selected
+Codex CLI's built-in updater. The default `gestalt update` also asks Codex to
+update. Upgrade older Codex builds through their installation method if they
+lack the updater. For a project dependency or npm exec cache, update the
+dependency or select your global installation first.
+
+A fresh default install records the full Git commit of the latest stable
+Gestalt Agents release in Codex's marketplace configuration on all platforms.
 Codex can still check the marketplace in the background. Those checks use
 the recorded commit even after a merge or a new release. Running
 `gestalt agents install` again keeps that commit. For an older installation
 with a floating marketplace and an existing checkout, it records the commit
 already on disk. To move to a newer release, run `gestalt agents update` or
 a manager update that includes Agents. Explicit marketplace refs and custom
-sources keep their configured behavior. Native Windows uses the manager's
-tested Agents commit.
+sources keep their configured behavior.
 
 On Linux and macOS, the update upgrades `dyne/gestalt-agents`, reruns its required setup script, verifies
 the context-mode runtime and complete `$gestalt:*` app-server skill catalog,
@@ -401,8 +412,9 @@ On Linux and macOS, use one component name to limit the update:
 
 | Component | Scope |
 | --- | --- |
-| `all` | Gestalt core plus installed Serena and Playwright; the default |
+| `all` | Gestalt core, Codex, and installed Serena and Playwright (default) |
 | `gestalt` | Manager, Agents, optional skills, Mobile, context-mode, and generated profiles/helpers |
+| `codex` | The selected Codex CLI, using its built-in updater |
 | `mobile` | Gestalt Mobile package only |
 | `serena` | Latest stable Serena with its private managed uv and Python tooling |
 | `playwright` | Stable managed Playwright MCP package |
@@ -416,8 +428,7 @@ gestalt update --component playwright
 
 Explicitly selecting `serena` or `playwright` installs that component if absent.
 The `--component NAME` form is equivalent to a positional component name.
-Node, npm, Codex
-and system language servers remain managed by their own installers.
+Node, npm, and system language servers remain managed by their own installers.
 Release validation still applies to managed component updates.
 
 When you are already working in a supported Unix session opened through Gestalt Mobile, use:

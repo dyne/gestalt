@@ -5,7 +5,7 @@ const source = 'https://github.com/dyne/gestalt-agents.git';
 const sha = /^[a-f0-9]{40}$/;
 
 // This code also ships inside the standalone Unix manager's TOML bundle.
-export async function planAgentsPin({ marketplace, marketplaceName, config, mode, readProvenance, git, installedGitDir, windowsRevision }) {
+export async function planAgentsPin({ marketplace, marketplaceName, config, mode, readProvenance, git, installedGitDir }) {
   if (marketplace !== 'dyne/gestalt-agents' || marketplaceName !== name) return null;
   const entry = parse(config).marketplaces?.[name];
   if (entry && (entry.source_type !== 'git' || entry.source !== source)) return null;
@@ -20,8 +20,6 @@ export async function planAgentsPin({ marketplace, marketplaceName, config, mode
   let ref;
   if (entry && mode === 'install' && (entry.ref || installedGitDir)) {
     ref = entry.ref ?? (await git(['--git-dir', installedGitDir, 'rev-parse', '--verify', 'HEAD^{commit}'])).trim();
-  } else if (windowsRevision) {
-    ref = windowsRevision;
   } else {
     // Match stable release tags only. Git also advertises the peeled commit of annotated tags.
     const tags = await git(['ls-remote', '--tags', '--sort=-version:refname', source, 'refs/tags/v*']);

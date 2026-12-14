@@ -26,7 +26,9 @@ export class RuntimeCommands {
     useHostConsole = false) {
     this.invocation = invocation; this.streams = streams; this.manager = manager; this.injected = injected; this.useHostConsole = useHostConsole;
   }
-  async resolve(name: string): Promise<string | null> { return this.resolver.resolve(name, this.invocation.environment); }
+  async resolve(name: string, environment = this.invocation.environment): Promise<string | null> {
+    return this.resolver.resolve(name, environment);
+  }
   async launch(name: string, argv: readonly string[], streams: CommandStreams = this.streams,
     environment: Environment = this.invocation.environment, cwd = this.invocation.cwd): Promise<OwnedProcessLease> {
     return this.launchCommand(name, argv, streams, environment, cwd);

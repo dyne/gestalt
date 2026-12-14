@@ -44,15 +44,27 @@ test('operator pins, local sources and alternate marketplaces bypass managed rel
   assert.equal(await planAgentsPin({ ...options, config: '', marketplace: 'another/fork' }), null);
 });
 
-test('native Windows uses its compatibility commit and keeps the checkout on reinstall', async () => {
-  const options = { marketplace: upstream, marketplaceName: name, windowsRevision: id, config: '',
-    readProvenance: () => undefined, git: () => assert.fail('unexpected Git lookup') };
+test('default Agents setup uses the latest stable tagged commit across platforms', async () => {
+  const latestTag = 'v2.32.0';
+  const options = { marketplace: upstream, marketplaceName: name, config: '',
+    readProvenance: () => undefined,
+    git: args => {
+      assert.equal(args[0], 'ls-remote');
+      return [
+        `${'b'.repeat(40)}\trefs/tags/v2.33.0-beta.1`,
+        `${'d'.repeat(40)}\trefs/tags/${latestTag}`,
+        `${id}\trefs/tags/${latestTag}^{}`,
+        `${'e'.repeat(40)}\trefs/tags/v2.31.0`,
+      ].join('\n');
+    } };
   assert.equal((await planAgentsPin({ ...options, mode: 'install' })).ref, id);
   const local = 'c'.repeat(40);
   const config = `[marketplaces.${name}]\nsource_type = "git"\nsource = "${source}"\n`;
   assert.equal((await planAgentsPin({ ...options, config, mode: 'install', installedGitDir: 'checkout/.git',
     git: () => local })).ref, local);
   assert.equal((await planAgentsPin({ ...options, config, mode: 'upgrade' })).ref, id);
+  assert.equal((await planAgentsPin({ ...options, config: config + `ref = "${local}"\n`, mode: 'upgrade',
+    readProvenance: () => JSON.stringify({ managedAgentsRef: local }) })).ref, id);
 });
 
 test('real Codex keeps the installed release until explicit update, including migration and retry', async t => {

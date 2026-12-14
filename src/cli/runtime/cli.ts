@@ -6,10 +6,12 @@ import { DiagnosticContext, verifyContextRuntime } from './diagnostics.ts';
 import { resultStatus, RuntimeCommands } from './commands.ts';
 import { launchCapabilities } from './capabilities.mjs';
 import { codexLaunchEnvironment } from './codex-environment.ts';
+import type { WindowsSandboxBackend } from './sandbox.ts';
 
 const administrative = ['-h', '--help', '-V', '--version', 'help', 'login', 'logout', 'plugin', 'mcp', 'doctor', 'features', 'completion'];
 const sessionCommands = ['agents', 'exec', 'e', 'review', 'resume', 'fork', 'app-server', 'sandbox'];
-export function cliHandler(owned = false, port?: OwnedProcessPort, useHostConsole = false): CommandHandler {
+export function cliHandler(owned = false, port?: OwnedProcessPort, useHostConsole = false,
+  windowsSandbox?: WindowsSandboxBackend): CommandHandler {
   return async (invocation, streams) => {
     let commands: RuntimeCommands | undefined, unlisten: (() => void) | undefined;
     let primary: ReturnType<typeof cliScratch>['ownership'] = null;
@@ -48,7 +50,7 @@ export function cliHandler(owned = false, port?: OwnedProcessPort, useHostConsol
         return commands.interrupted || status || (commands.unknown.length && process.platform !== 'darwin' ? 1 : 0);
       }
       prepared = true;
-      const status = await launchCapabilities(commands, selected, paths.manager);
+      const status = await launchCapabilities(commands, selected, paths.manager, process.platform, windowsSandbox);
       return status || (commands.unknown.length && process.platform !== 'darwin' ? 1 : 0);
     } catch (error) {
       await streams.stderr(Buffer.from(`gestalt: ${error instanceof Error ? error.message : 'native CLI failed'}\n`)); return commands?.interrupted || 1;

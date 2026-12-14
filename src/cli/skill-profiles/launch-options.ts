@@ -10,7 +10,8 @@ const valueFlags = new Set(['-m', '--model', '-i', '--image', '--local-provider'
 export function skillLaunchOptions(input: readonly string[], cwd: string) {
   const args = input[0] === '--' ? input.slice(1) : input;
   const argv: string[] = [], discovery: string[] = [];
-  let profile: string | undefined, skip = false, native = false, explicitSkills = false, position: string | undefined;
+  let profile: string | undefined, skip = false, native = false, explicitSkills = false, explicitWindowsSandbox = false;
+  let position: string | undefined;
   for (let index = 0; index < args.length; index++) {
     let argument = args[index]!;
     if (argument === '--') {
@@ -42,14 +43,21 @@ export function skillLaunchOptions(input: readonly string[], cwd: string) {
     if (config !== undefined) {
       discovery.push('-c', config);
       explicitSkills ||= /^skills(?:\.config)?\s*=/.test(config);
+      const key = config.split('=', 1)[0]?.replace(/[\s"']/g, '');
+      explicitWindowsSandbox ||= Boolean(key && (['windows', 'windows.sandbox', 'features', 'features.prefer_mxc',
+        'default_permissions', 'permissions'].includes(key) || key.startsWith('permissions.')));
     }
     if (argument === '--enable' || argument === '--disable') { if (next) discovery.push(argument, next); }
     else if (/^--(?:enable|disable)=/.test(argument)) discovery.push(argument);
+    explicitWindowsSandbox ||= argument === '--enable=prefer_mxc' || argument === '--disable=prefer_mxc' ||
+      (argument === '--enable' || argument === '--disable') && next === 'prefer_mxc' ||
+      argument === '--permissions' || argument.startsWith('--permissions=');
     if (['-h', '--help', '-V', '--version', '--remote'].includes(argument) || argument.startsWith('--remote=')) native = true;
     if (!argument.startsWith('-')) position ??= argument;
   }
   if (position && nativeCommands.has(position)) native = true;
   if (profile && (skip || native || explicitSkills))
     throw new Error('--skill-profile requires a local Codex session without another skill override.');
-  return { argv: input[0] === '--' ? ['--', ...argv] : argv, cwd, discovery, profile, prompt: !skip && !native && !explicitSkills };
+  return { argv: input[0] === '--' ? ['--', ...argv] : argv, cwd, discovery, profile, explicitWindowsSandbox,
+    prompt: !skip && !native && !explicitSkills };
 }

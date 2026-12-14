@@ -67,12 +67,17 @@ read access to the selected Codex executable so the sandbox can start it. Outbou
 is enabled. If a Codex network proxy is active, public domains are allowed by
 default. Existing domain rules and managed requirements still apply.
 
-On Windows setup prefers MXC on compatible devices and respects an explicit
-backend or MXC preference. The legacy elevated backend requires read access to
-the working drive root and can reject this profile. Before a local Windows
-session opens, `gestalt cli` checks that Codex can start the sandbox and that
-the sandbox prevents writing to the Codex profile home. A failed check blocks
-the session. To require MXC for one session on a compatible device, use
+On Windows, the skill profile picker continues to a sandbox choice. **Elevated**
+is highlighted by default. It temporarily grants broad filesystem reads for the
+managed `workspace-git` permission profile. **MXC** uses the saved read rules and
+requires MXC support on the device. Both choices keep the profile's write limits.
+Gestalt checks that the chosen sandbox starts and blocks writes to the Codex
+profile home before launching Codex. A failed check blocks the session.
+
+Launches that skip the picker use Codex's configured backend. Windows setup
+prefers MXC on compatible devices. Explicit backend flags, MXC feature
+preferences and permission overrides skip the sandbox prompt. To require MXC
+for one session, use
 `gestalt cli -- -c windows.sandbox=mxc`. See the
 [Windows sandbox guide](https://developers.openai.com/codex/windows/).
 

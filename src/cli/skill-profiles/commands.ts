@@ -2,6 +2,7 @@ import { realpath } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import type { CommandInvocation, CommandStreams } from '../contracts.ts';
 import { SetupContext, setupPaths } from '../setup/context.ts';
+import type { WindowsSandboxBackend } from '../runtime/sandbox.ts';
 import { discoverSkills } from './catalog.ts';
 import { FileSkillProfiles } from './store.ts';
 import { skillLaunchOptions } from './launch-options.ts';
@@ -37,22 +38,24 @@ export async function manageSkillProfiles(invocation: CommandInvocation, streams
 
 /** Build a launch-only override. Existing Codex flags and config files stay intact. */
 export async function prepareProfileLaunch(invocation: CommandInvocation, streams: CommandStreams,
-  interactive: boolean): Promise<{ argv: readonly string[]; skillRules?: string } | undefined> {
+  interactive: boolean): Promise<{ argv: readonly string[]; skillRules?: string; windowsSandbox?: WindowsSandboxBackend } | undefined> {
   const options = skillLaunchOptions(invocation.argv, invocation.cwd);
   const launch = { argv: options.argv };
   if (!options.profile && (!options.prompt || !interactive)) return launch;
   const ports = await profilePorts({ ...invocation, cwd: options.cwd }, streams, options.discovery);
   let profile: SkillProfile | undefined;
+  let windowsSandbox: WindowsSandboxBackend | undefined;
   if (options.profile) {
     const name = profileName(options.profile);
     profile = (await ports.list()).profiles.find(entry => entry.name === name);
     if (!profile) throw new Error(`Unknown skill profile: ${options.profile}`);
   } else {
     while (true) {
-      const choice = await pickProfile(await ports.list());
+      const choice = await pickProfile(await ports.list(), process.platform === 'win32' && !options.explicitWindowsSandbox);
       if (!choice) return undefined;
       if (choice.kind === 'manage') { await editProfiles(ports); continue; }
       profile = choice.kind === 'profile' ? choice.profile : undefined;
+      windowsSandbox = choice.windowsSandbox;
       break;
     }
   }
@@ -60,5 +63,5 @@ export async function prepareProfileLaunch(invocation: CommandInvocation, stream
   const effective = profileSkillRules(catalog.skills, profile?.skills);
   for (const warning of catalog.warnings) await streams.stderr(Buffer.from(`gestalt: ${warning.replace(/[\r\n\x1b]/g, ' ')}\n`));
   for (const skill of effective.missing) await streams.stderr(Buffer.from(`gestalt: skill profile entry is missing and disabled: ${skill.path}\n`));
-  return { ...launch, skillRules: JSON.stringify(effective.rules) };
+  return { ...launch, skillRules: JSON.stringify(effective.rules), ...(windowsSandbox ? { windowsSandbox } : {}) };
 }

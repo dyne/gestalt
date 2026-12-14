@@ -4,11 +4,11 @@ import type { CommandHandler, OwnedProcessPort } from '../contracts.ts';
 import { cliScratch } from './scratch.ts';
 import { scratchReleaseReady, scratchContext, scratchEnvironment } from './scratch-runtime.mjs';
 import { DiagnosticContext, verifyContextRuntime } from './diagnostics.ts';
-import { resultStatus, RuntimeCommands, type RuntimeTerminal } from './commands.ts';
+import { resultStatus, RuntimeCommands } from './commands.ts';
 import { launchCapabilities } from './capabilities.mjs';
 
 const administrative = ['-h', '--help', '-V', '--version', 'help', 'login', 'logout', 'plugin', 'mcp', 'doctor', 'features', 'completion'];
-export function cliHandler(owned = false, port?: OwnedProcessPort, terminal?: RuntimeTerminal): CommandHandler {
+export function cliHandler(owned = false, port?: OwnedProcessPort, useHostConsole = false): CommandHandler {
   return async (invocation, streams) => {
     let commands: RuntimeCommands | undefined, unlisten: (() => void) | undefined;
     let primary: ReturnType<typeof cliScratch>['ownership'] = null;
@@ -31,7 +31,7 @@ export function cliHandler(owned = false, port?: OwnedProcessPort, terminal?: Ru
         const scratch = cliScratch(selected); selected = scratch.invocation; primary = scratch.ownership;
         if (!scratchContext(selected.environment)) await streams.stderr(Buffer.from('gestalt: no selected workspace; CLI temporary ownership unavailable (select with -C)\n'));
       }
-      commands = new RuntimeCommands(selected, streams, paths.manager, port, terminal); unlisten = commands.listen();
+      commands = new RuntimeCommands(selected, streams, paths.manager, port, useHostConsole); unlisten = commands.listen();
       const codex = await commands.resolve('codex'); if (!codex) throw new Error('codex is required and was not found on PATH');
       const required = new DiagnosticContext(paths, selected, streams, port, true), unlistenDiagnostic = required.commands.listen();
       try {
@@ -41,13 +41,15 @@ export function cliHandler(owned = false, port?: OwnedProcessPort, terminal?: Ru
       await streams.stderr(Buffer.from(`gestalt: starting Codex with CODEX_HOME=${paths.codexHome}\n`));
       if (admin) {
         prepared = true;
-        const lease = await commands.launch(codex, argv);
-        const result = await lease.result; await lease.stop();
-        const status = commands.interrupted || resultStatus(result);
-        return status || (commands.unknown.length && process.platform !== 'darwin' ? 1 : 0);
+        let status;
+        if (useHostConsole) status = await commands.runConsole(codex, argv);
+        else {
+          const lease = await commands.launch(codex, argv);
+          const result = await lease.result; await lease.stop();
+          status = resultStatus(result);
+        }
+        return commands.interrupted || status || (commands.unknown.length && process.platform !== 'darwin' ? 1 : 0);
       }
-      // Required runtime identities remain exact. No model, version, approval or
-      // permission admission policy is added to native Codex invocation.
       prepared = true;
       const status = await launchCapabilities(commands, selected, paths.manager);
       return status || (commands.unknown.length && process.platform !== 'darwin' ? 1 : 0);

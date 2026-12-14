@@ -73,7 +73,8 @@ npx gestalt cli --help
 ```
 
 On native Windows x64, use `gestalt.cmd cli` from PowerShell or cmd if the shell
-needs the explicit npm shim. The existing Codex arguments still apply. For
+needs the explicit npm shim. Codex uses the same console after you select a skill
+profile. The existing Codex arguments still apply. For
 example, `gestalt cli -- resume` passes `resume` to Codex, and
 `gestalt cli -- app-server --stdio` starts its stdio AppServer.
 

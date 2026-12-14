@@ -68,14 +68,37 @@ is enabled. If a Codex network proxy is active, public domains are allowed by
 default. Existing domain rules and managed requirements still apply.
 
 On Windows setup prefers MXC on compatible devices and respects an explicit
-backend or MXC preference. Codex selects the fallback on other devices. A backend
-that cannot enforce restricted reads may refuse a sandboxed command. See the
+backend or MXC preference. The legacy elevated backend requires read access to
+the working drive root and can reject this profile. Before a local Windows
+session opens, `gestalt cli` checks that Codex can start the sandbox and that
+the sandbox prevents writing to the Codex profile home. A failed check blocks
+the session. To require MXC for one session on a compatible device, use
+`gestalt cli -- -c windows.sandbox=mxc`. See the
 [Windows sandbox guide](https://developers.openai.com/codex/windows/).
 
-The profile also grants read-only access (including directory traversal and executable
-use, but no writes) to `CODEX_HOME`, `GESTALT_HOME`, `~/.agents`, `~/.local`,
-and `~/.config`. This includes the default `~/.codex-gestalt`, `~/.gestalt`, and
-`~/.agents` locations. The profile defaults to `approval_policy = "never"`
+The default filesystem rules for sandboxed Codex commands are:
+
+| Access | Paths |
+| --- | --- |
+| Read and write | The selected workspace, its `.git` directory, session scratch, system temporary directories, and the selected ccache directory. |
+| Read-only | Workspace `.agents` and `.codex`, plus workspace metadata protected by Codex's built-in `:workspace` profile, such as `.aws` in current Codex versions. |
+| Read-only | `CODEX_HOME` (default `~/.codex-gestalt`), `GESTALT_HOME` (default `~/.gestalt`), `~/.agents`, `~/.local`, `~/.config`, and Codex's platform runtime paths (`:minimal`). |
+| Read and execute | On Windows, installed toolchains at `C:\msys64` and `C:\Program Files\Microsoft Visual Studio`, including their executables, DLLs, and other dependencies within those trees. |
+| Read and execute | On Windows, installed per-user portable package directories under `%LOCALAPPDATA%\Microsoft\WinGet\Packages` and their command aliases in `%LOCALAPPDATA%\Microsoft\WinGet\Links`. |
+| Denied by default | The filesystem root and paths outside those grants, including the rest of the home directory. |
+
+Launch tools by absolute path or through your shell's `PATH`. Windows setup
+adds the toolchain grants for install directories present at these locations.
+After installing a portable WinGet tool, run `gestalt agents update` to refresh
+the package grants.
+
+On Windows the configured temp directory is `%LOCALAPPDATA%\Temp` and the
+default ccache directory is `%LOCALAPPDATA%\ccache`. On Linux and macOS setup also
+grants read-only access to `/usr`, `/var/log`, and `/opt`. Unix ccache uses the
+platform cache directory, and setup grants writes to `$XDG_RUNTIME_DIR/ccache-tmp`
+when configured. An existing `~/.ccache` takes precedence on every platform.
+
+The profile defaults to `approval_policy = "never"`
 and preapproves Gestalt-managed MCP tools. At launch, `gestalt cli` also
 supplies `default_tools_approval_mode = "approve"` for the official GitHub app
 when no explicit app approval default applies. GitHub per-tool rules take

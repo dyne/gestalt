@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { buildOwnedProcess } from '../scripts/build-owned-process.mjs';
 import { NativeOwnedProcesses } from '../src/cli/platform/processes.ts';
 import { stageOwnedProcessSource } from './fixtures/stage-owned-process-source.mjs';
@@ -78,6 +79,52 @@ test('owned terminal has actual stdin/stdout/stderr terminals, initial size, res
   assert.deepEqual(await bounded(child.lease.result, 'terminal result'), { kind: 'exit', code: 23 });
   completedClaim(await bounded(child.lease.completed, 'terminal completion'));
   await assert.rejects(child.lease.resize({ columns: 80, rows: 24 }), /no longer/);
+});
+test('Windows owned console shares its caller console and delivers native arrow and Enter keys', {
+  skip: process.platform !== 'win32', timeout: 30000,
+}, async t => {
+  const command = `
+    Add-Type -Namespace GestaltTest -Name Console -MemberDefinition '
+      [DllImport("kernel32.dll")]
+      public static extern uint GetConsoleProcessList(uint[] processes, uint count);'
+    $processes = [uint[]]::new(128)
+    if ([GestaltTest.Console]::GetConsoleProcessList($processes, $processes.Length) -eq 0 -or
+        $processes -notcontains [uint32]$env:GESTALT_TEST_CONSOLE_PARENT) { exit 71 }
+    if ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected -or [Console]::IsErrorRedirected) { exit 72 }
+    [Console]::WriteLine('HOST-CONSOLE-READY')
+    if ([Console]::ReadKey($true).Key -ne [ConsoleKey]::DownArrow) { exit 73 }
+    [Console]::WriteLine('HOST-CONSOLE-ARROW')
+    if ([Console]::ReadKey($true).Key -ne [ConsoleKey]::Enter) { exit 74 }
+    exit 23
+  `;
+  const script = Buffer.from(command, 'utf16le').toString('base64');
+  const adapter = pathToFileURL(path.join(root, 'src/cli/platform/processes.ts')).href;
+  const child = await terminal(t, `
+    const { join } = require('node:path');
+    (async () => {
+      const { NativeOwnedProcesses } = await import(${JSON.stringify(adapter)});
+      const executable = join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe');
+      const lease = await new NativeOwnedProcesses(${JSON.stringify(helper)}).launchConsole(executable, {
+        cwd: process.cwd(), environment: { ...process.env, GESTALT_TEST_CONSOLE_PARENT: String(process.pid) },
+        argv: ['-NoLogo', '-NoProfile', '-EncodedCommand', ${JSON.stringify(script)}],
+      }, {
+        stdin: { async *[Symbol.asyncIterator]() { throw Error('Unexpected console input relay'); } },
+        stdout: async () => { throw Error('Unexpected console output relay'); },
+        stderr: async () => { throw Error('Unexpected console stderr relay'); },
+      });
+      const result = await lease.result;
+      const claim = await lease.completed;
+      console.log('HOST-CONSOLE-RESULT:' + JSON.stringify({ result, released: claim.kind === 'released' }));
+      process.exitCode = result.kind === 'exit' ? result.code : 1;
+    })().catch(error => { console.error(error); process.exitCode = 1; });
+  `);
+  await child.until(/HOST-CONSOLE-READY/);
+  child.input.write('\x1b[B');
+  await child.until(/HOST-CONSOLE-ARROW/);
+  child.input.write('\r');
+  await child.until(/HOST-CONSOLE-RESULT:{"result":{"kind":"exit","code":23},"released":true}/);
+  assert.deepEqual(await bounded(child.lease.result, 'shared console result'), { kind: 'exit', code: 23 });
+  completedClaim(await bounded(child.lease.completed, 'shared console completion'));
 });
 test('owned terminal delivers a real interrupt control byte', { timeout: 30000 }, async t => {
   const child = await terminal(t, `

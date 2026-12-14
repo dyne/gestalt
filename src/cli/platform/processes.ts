@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import type { CommandInvocation, CommandStreams, OwnedProcessLease, OwnedProcessPort, OwnedProcessResult, OwnershipClaim, ProcessResult, OwnedTerminalLease, OwnedTerminalPort, OwnedTerminalStreams, TerminalSize } from '../contracts.ts';
+import type { CommandInvocation, CommandStreams, OwnedConsolePort, OwnedProcessLease, OwnedProcessPort, OwnedProcessResult, OwnershipClaim, ProcessResult, OwnedTerminalLease, OwnedTerminalPort, OwnedTerminalStreams, TerminalSize } from '../contracts.ts';
 import { commandTarget } from './executables.ts';
 import { borrowedProcessInput } from './process-input.ts';
 
@@ -21,7 +21,7 @@ export function recoveredOwnershipClaim(lease: string): OwnershipClaim {
   return { kind: 'unknown', lease, reason: 'No live kernel ownership handle; retain scratch' };
 }
 
-export class NativeOwnedProcesses implements OwnedProcessPort, OwnedTerminalPort {
+export class NativeOwnedProcesses implements OwnedProcessPort, OwnedTerminalPort, OwnedConsolePort {
   private readonly helper: string;
   constructor(helper: string) {
     if (!path.isAbsolute(helper)) throw new Error('Target-built ownership helper must be absolute');
@@ -41,14 +41,21 @@ export class NativeOwnedProcesses implements OwnedProcessPort, OwnedTerminalPort
     }, limits, size);
   }
 
+  async launchConsole(executable: string, invocation: CommandInvocation, streams: CommandStreams,
+    limits: { readonly graceMs?: number; readonly deadlineMs?: number } = {}): Promise<OwnedProcessLease> {
+    if (process.platform !== 'win32') throw new Error('Owned host console launch is available only on Windows');
+    return this.launchNative(executable, invocation, streams, limits, 'host-console');
+  }
+
   private async launchNative(executable: string, invocation: CommandInvocation, streams: CommandStreams,
-    limits: { readonly graceMs?: number; readonly deadlineMs?: number }, terminal?: TerminalSize): Promise<OwnedTerminalLease> {
+    limits: { readonly graceMs?: number; readonly deadlineMs?: number }, terminalMode?: TerminalSize | 'host-console'): Promise<OwnedTerminalLease> {
     if (!['linux', 'win32', 'darwin'].includes(process.platform))
       throw new Error('Native process lifetime adapter is unavailable on this target');
     if (!path.isAbsolute(executable) || !path.isAbsolute(invocation.cwd)) throw new Error('Owned executable and cwd must be absolute');
     const grace = boundedInteger(limits.graceMs ?? 250, 0, 60000, 'grace interval');
     const deadline = boundedInteger(limits.deadlineMs ?? 10000, grace + 1, 120000, 'cleanup deadline');
     const target = await commandTarget(executable);
+    const hostConsole = terminalMode === 'host-console', terminal = hostConsole ? undefined : terminalMode;
     const dimensions = (size: TerminalSize) => {
       const bytes = Buffer.alloc(4);
       bytes.writeUInt16LE(boundedInteger(size.columns, 1, 32767, 'terminal columns'), 0);
@@ -68,10 +75,16 @@ export class NativeOwnedProcesses implements OwnedProcessPort, OwnedTerminalPort
     const completed = new Promise<OwnershipClaim>(resolve => { finish = resolve; });
     let finishResult!: (result: OwnedProcessResult) => void;
     const commandResult = new Promise<OwnedProcessResult>(resolve => { finishResult = resolve; });
-    const terminalArguments = terminal ? ['--terminal', String(terminal.columns), String(terminal.rows)] : [];
+    const terminalArguments = hostConsole ? ['--host-console'] : terminal ? ['--terminal', String(terminal.columns), String(terminal.rows)] : [];
     const child = spawn(this.helper, ['--controller', String(process.pid), '--grace', String(grace), ...terminalArguments, '--', target.executable, ...target.prefix, ...invocation.argv], {
-      cwd: invocation.cwd, env: invocation.environment, shell: false, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
+      cwd: invocation.cwd, env: invocation.environment, shell: false, windowsHide: !hostConsole,
+      stdio: ['pipe', 'pipe', hostConsole ? 'inherit' : 'pipe'],
     });
+    const { stdin: controlInput, stdout: controlOutput } = child;
+    if (!controlInput || !controlOutput) {
+      child.kill();
+      throw new Error('Ownership helper control pipes are unavailable');
+    }
     // Only this object owns the helper channel. It is never rediscovered by PID.
     const unknown = (reason: string) => { verificationLost = true; claim = { kind: 'unknown', lease: id, reason }; };
     const settle = () => {
@@ -91,12 +104,12 @@ export class NativeOwnedProcesses implements OwnedProcessPort, OwnedTerminalPort
     let stopPromise: Promise<OwnershipClaim> | undefined;
     let timer: NodeJS.Timeout | undefined;
     let diagnostics = '';
-    child.stderr.setEncoding('utf8');
-    child.stderr.on('data', value => { diagnostics = (diagnostics + value).slice(-4096); });
+    child.stderr?.setEncoding('utf8');
+    child.stderr?.on('data', value => { diagnostics = (diagnostics + value).slice(-4096); });
     child.on('error', error => { result = { kind: 'spawn-error', message: error.message }; unknown(`Ownership helper spawn failed: ${error.message}`); ready(); settle(); });
-    child.stdin.on('error', () => { /* The exact helper close determines the claim. */ });
+    controlInput.on('error', () => { /* The exact helper close determines the claim. */ });
     const send = (kind: string, bytes?: Uint8Array) => new Promise<void>((resolve, reject) => {
-      child.stdin.write(packet(kind, bytes), error => error ? reject(error) : resolve());
+      controlInput.write(packet(kind, bytes), error => error ? reject(error) : resolve());
     });
     const sendInput = (bytes: Uint8Array) => new Promise<void>((resolve, reject) => {
       if (inputWaiter) { reject(new Error('Overlapping native stdin frames')); return; }
@@ -108,7 +121,7 @@ export class NativeOwnedProcesses implements OwnedProcessPort, OwnedTerminalPort
     });
     const read = (async () => {
       let buffered = Buffer.alloc(0);
-      for await (const chunk of child.stdout) {
+      for await (const chunk of controlOutput) {
         buffered = Buffer.concat([buffered, chunk]);
         while (buffered.length >= 4) {
           const length = buffered.readUInt32LE();
@@ -161,7 +174,7 @@ export class NativeOwnedProcesses implements OwnedProcessPort, OwnedTerminalPort
         if (!settled && !verificationLost && code === 0 && !signal && nativeEmpty && result)
           claim = { kind: 'released', lease: id, backend, result };
         else if (!settled && !verificationLost) unknown(`No complete native absence proof (${signal ?? code}); ${diagnostics}`);
-      }, () => {}).finally(() => { clearTimeout(timer); ready(); child.stdin.destroy(); settle(); });
+      }, () => {}).finally(() => { clearTimeout(timer); ready(); controlInput.destroy(); settle(); });
     });
     const stop = () => {
       stopPromise ??= settled ? Promise.resolve(claim) : new Promise<OwnershipClaim>(resolve => {
@@ -179,7 +192,7 @@ export class NativeOwnedProcesses implements OwnedProcessPort, OwnedTerminalPort
     await send('L').catch(error => { unknown(error.message); child.kill('SIGKILL'); });
     const startupTimer = setTimeout(() => { unknown('Native launch readiness deadline reached; retain scratch'); child.kill('SIGKILL'); ready(); }, Math.max(10000, deadline));
     await started; clearTimeout(startupTimer);
-    if (claim.kind === 'active') {
+    if (!hostConsole && claim.kind === 'active') {
       const input = borrowedProcessInput(streams.stdin);
       let inputCancelled = false;
       closeInput = () => { inputCancelled = true; input.close(); };

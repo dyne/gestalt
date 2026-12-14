@@ -77,6 +77,10 @@ export interface OwnedProcessPort {
   launch(executable: string, invocation: CommandInvocation, streams: CommandStreams,
     limits?: { readonly graceMs?: number; readonly deadlineMs?: number }): Promise<OwnedProcessLease>;
 }
+export interface OwnedConsolePort {
+  launchConsole(executable: string, invocation: CommandInvocation, streams: CommandStreams,
+    limits?: { readonly graceMs?: number; readonly deadlineMs?: number }): Promise<OwnedProcessLease>;
+}
 export interface TerminalSize {
   readonly columns: number;
   readonly rows: number;

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { cp, mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { parse } from 'smol-toml';
 import { approvalConfiguration, permissionConfiguration } from '../src/cli/setup/configuration.mjs';
+import { windowsToolchainReadRoots } from '../src/cli/setup/agents.ts';
 import { createSetupHandlers, parseSetupOptions, parseUpdateOptions, runInstall, runUpdate } from '../src/cli/setup/commands.ts';
 import { SetupContext } from '../src/cli/setup/context.ts';
 import { mobileHostSupport } from '../src/cli/setup/mobile.ts';
@@ -44,6 +45,10 @@ for (const platform of ['linux', 'darwin', 'win32']) {
     const profile = config.permissions[config.default_permissions];
     assert.equal(profile.filesystem[':root'], 'deny');
     assert.equal(profile.filesystem[':minimal'], 'read');
+    assert.equal(profile.filesystem[':workspace_roots']['.'], 'write');
+    assert.equal(profile.filesystem[':workspace_roots']['.git'], 'write');
+    assert.equal(profile.filesystem[':workspace_roots']['.agents'], 'read');
+    assert.equal(profile.filesystem[':workspace_roots']['.codex'], 'read');
     for (const root of ['/usr', '/var/log', '/opt'])
       assert.equal(profile.filesystem[root], platform === 'win32' ? undefined : 'read');
     assert.equal(profile.network.enabled, true);
@@ -54,6 +59,54 @@ for (const platform of ['linux', 'darwin', 'win32']) {
     assert.equal(configure(text), text);
   });
 }
+
+test('Windows setup grants reads to the installed MSYS2 and Visual Studio trees', async t => {
+  const base = await realpath(await mkdtemp(path.join(tmpdir(), 'gestalt-Windows-toolchains-')));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  assert.deepEqual(await windowsToolchainReadRoots({ driveRoot: base }), []);
+  const msys = path.join(base, 'msys64'), visualStudio = path.join(base, 'Program Files', 'Microsoft Visual Studio');
+  await Promise.all([mkdir(msys), mkdir(visualStudio, { recursive: true })]);
+  const roots = await windowsToolchainReadRoots({ driveRoot: base });
+  assert.deepEqual(roots, [msys, visualStudio]);
+  const text = permissionConfiguration('', roots, 'C:\\Temp', [], 'win32');
+  const fs = parse(text).permissions['workspace-git'].filesystem;
+  assert.equal(fs[':root'], 'deny');
+  assert.equal(fs[':minimal'], 'read');
+  assert.equal(fs[msys], 'read');
+  assert.equal(fs[visualStudio], 'read');
+  assert.equal(fs['C:\\Temp'], 'write');
+  assert.equal(fs[base], undefined);
+  assert.equal(fs[path.join(base, 'Program Files')], undefined);
+  assert.equal(permissionConfiguration(text, roots, 'C:\\Temp', [], 'win32'), text);
+
+  const redirected = path.join(base, 'redirected');
+  await mkdir(redirected);
+  await symlink(base, path.join(redirected, 'Program Files'), process.platform === 'win32' ? 'junction' : 'dir');
+  await symlink(base, path.join(redirected, 'msys64'), process.platform === 'win32' ? 'junction' : 'dir');
+  await mkdir(path.join(base, 'Microsoft Visual Studio'));
+  assert.deepEqual(await windowsToolchainReadRoots({ driveRoot: redirected }), []);
+});
+
+test('Windows setup grants reads to installed WinGet portable package directories and aliases', async t => {
+  const driveRoot = await realpath(await mkdtemp(path.join(tmpdir(), 'gestalt-WinGet-toolchains-')));
+  t.after(() => rm(driveRoot, { recursive: true, force: true }));
+  const localAppData = path.join(driveRoot, 'AppData', 'Local');
+  const winget = path.join(localAppData, 'Microsoft', 'WinGet');
+  const packages = path.join(winget, 'Packages'), links = path.join(winget, 'Links');
+  await Promise.all([mkdir(packages, { recursive: true }), mkdir(links, { recursive: true })]);
+  assert.deepEqual(await windowsToolchainReadRoots({ driveRoot, localAppData }), []);
+  const tool = path.join(packages, 'Example.Tool_WinGet.Source');
+  const other = path.join(driveRoot, 'private');
+  await Promise.all([mkdir(tool), mkdir(other), writeFile(path.join(packages, 'metadata.json'), '{}')]);
+  await symlink(other, path.join(packages, 'Redirected.Tool'), process.platform === 'win32' ? 'junction' : 'dir');
+  const roots = await windowsToolchainReadRoots({ driveRoot, localAppData });
+  assert.deepEqual(roots, [tool, links]);
+  const fs = parse(permissionConfiguration('', roots, 'C:\\Temp', [], 'win32')).permissions['workspace-git'].filesystem;
+  assert.equal(fs[tool], 'read');
+  assert.equal(fs[links], 'read');
+  assert.equal(fs[':root'], 'deny');
+  for (const directory of [localAppData, winget, packages, other]) assert.equal(fs[directory], undefined);
+});
 
 test('Windows setup preserves operator backend selection, Windows options and proxy rules', () => {
   for (const source of [

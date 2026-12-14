@@ -203,7 +203,7 @@ test('Windows preflight uses sandbox settings from the selected Codex configurat
 
 for (const [label, response, diagnostic] of [
   ['native sandbox refusal', { error: { code: -32603, message: 'elevated Windows sandbox requires effective `:root` read access' } }, /requires effective/],
-  ['write outside workspace', { result: { exitCode: 42, stdout: '', stderr: '' } }, /could open a file for writing/],
+  ['write outside workspace', { result: { exitCode: 42, stdout: '', stderr: '' } }, /could write a file/],
   ['missing enforcement evidence', { result: { exitCode: 0, stdout: '', stderr: '' } }, /did not demonstrate/],
 ]) test(`Windows prevents session launch after ${label}`, async t => {
   const f = await fixture(t, true, true, false, false, { probe: () => response });

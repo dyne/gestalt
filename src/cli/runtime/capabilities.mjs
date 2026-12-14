@@ -520,8 +520,9 @@ async function checkWindowsSandbox() {
     })) throw new Error('an additional writable directory includes CODEX_HOME');
     const overrides = [...(state?.sandboxOverrides ?? []), ...(sandboxMode ? [`sandbox_mode=${toml(sandboxMode)}`] : [])];
     const unverified = commands.unknown.length;
+    // The Windows restricted-token backend only accepts the server's default output limit.
     await verifyWindowsSandbox(environment, command => snapshot(overrides, false, false, Date.now() + 15000,
-      request => request('command/exec', { command, cwd, outputBytesCap: 4096, timeoutMs: 10000 })));
+      request => request('command/exec', { command, cwd, timeoutMs: 10000 })));
     if (commands.unknown.length !== unverified) throw new Error('sandbox probe process cleanup could not be verified');
     return true;
   } catch (error) {

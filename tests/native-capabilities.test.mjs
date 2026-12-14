@@ -178,6 +178,7 @@ test('Windows preflight uses the requested workspace and backend before opening 
   const [{ invocation, params }] = f.sandboxCalls;
   assert.equal(invocation.cwd, workspace);
   assert.equal(params.cwd, workspace);
+  assert.equal(Object.hasOwn(params, 'outputBytesCap'), false);
   assert.ok(invocation.argv.includes('windows.sandbox=mxc'));
   assert.equal(invocation.environment.CODEX_HOME, f.root);
   assert.ok(params.command[0].endsWith('System32\\WindowsPowerShell\\v1.0\\powershell.exe'));

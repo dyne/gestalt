@@ -86,16 +86,8 @@ export async function main(): Promise<number> {
   const metadata = { version: GESTALT_BUILD_VERSION, help: GESTALT_BUILD_HELP };
   const ownershipHelper = packagedWindowsHelper();
   return runCli({ argv, cwd: process.cwd(), environment }, streams,
-    metadata, { ...createSetupHandlers(metadata, undefined, false, undefined, process.platform, ownershipHelper), ...createRuntimeHandlers(metadata,
-      interactive ? {
-        size: () => ({ columns: process.stdout.columns || 80, rows: process.stdout.rows || 24 }),
-        enter: () => {
-          const wasRaw = process.stdin.isRaw;
-          process.stdin.setRawMode(true);
-          return () => { process.stdin.setRawMode(wasRaw); process.stdin.pause(); };
-        },
-        onResize: listener => { process.stdout.on('resize', listener); return () => { process.stdout.off('resize', listener); }; },
-      } : undefined, ownershipHelper) });
+    metadata, { ...createSetupHandlers(metadata, undefined, false, undefined, process.platform, ownershipHelper),
+      ...createRuntimeHandlers(metadata, interactive && process.platform === 'win32', ownershipHelper) });
 }
 
 // A digest-qualified import by an updating instance must have no CLI effects.

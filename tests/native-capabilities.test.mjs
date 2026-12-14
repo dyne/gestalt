@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { createInterface } from 'node:readline';
@@ -14,7 +14,7 @@ import { createHash } from 'node:crypto';
 const githubId = 'connector_76869538009648d5b282a4bb21c3d157';
 const githubApproval = `apps.${githubId}.default_tools_approval_mode="approve"`;
 
-async function fixture(t, discovery = true, terminal = false, managedHooks = false, refuseHooks = false, timing) {
+async function fixture(t, discovery = true, useHostConsole = false, managedHooks = false, refuseHooks = false, timing) {
   const root = await mkdtemp(path.join(tmpdir(), 'gestalt capability host ü ')); t.after(() => rm(root, { recursive: true, force: true }));
   const bin = path.join(root, 'bin'); await mkdir(bin); const body = '#!/usr/bin/env node\n';
   await writeFile(path.join(bin, 'codex.mjs'), body, { mode: 0o755 });
@@ -22,7 +22,7 @@ async function fixture(t, discovery = true, terminal = false, managedHooks = fal
     const captured = JSON.parse(await readFile(new URL('./fixtures/native-npm-node-shim.json', import.meta.url), 'utf8'));
     await writeFile(path.join(bin, 'codex.cmd'), capturedNodeCommand(captured, 'codex.mjs'));
   } else await writeFile(path.join(bin, 'codex'), body, { mode: 0o755 });
-  const calls = [], nativeInput = [], out = [], err = [], input = Buffer.from([0, 255, 13, 10, 128]), terminalEvents = [];
+  const calls = [], nativeInput = [], out = [], err = [], input = Buffer.from([0, 255, 13, 10, 128]), consoleCalls = [], sandboxCalls = [];
   const nativeConfig = { features: { hooks: managedHooks }, approval_policy: 'on-request', ...(managedHooks ? { mcp_servers: {
     'context-mode': { command: process.execPath, args: [path.join(root, 'bin/context-mode-mcp.mjs')], enabled: false,
       env: { RETAINED: 'literal ü' }, tools: { selected: { approval_mode: 'prompt' } } },
@@ -42,6 +42,12 @@ async function fixture(t, discovery = true, terminal = false, managedHooks = fal
       void (async () => { for await (const line of lines) {
         const message = JSON.parse(line); if (message.id === undefined) continue;
         timing?.reply?.(invocation, message);
+        if (message.method === 'command/exec') {
+          sandboxCalls.push({ invocation, params: message.params });
+          const response = timing?.probe?.() ?? { result: { exitCode: 0, stdout: 'GESTALT_SANDBOX_DENIED_WRITE\r\n', stderr: '' } };
+          await streams.stdout(Buffer.from(JSON.stringify({ id: message.id, ...response }) + '\n'));
+          continue;
+        }
         if (message.method === 'hooks/list' && refuseHooks) {
           await streams.stdout(Buffer.from(JSON.stringify({ id: message.id, error: { message: 'controlled hook query refusal' } }) + '\n')); continue;
         }
@@ -53,7 +59,7 @@ async function fixture(t, discovery = true, terminal = false, managedHooks = fal
               currentHash: 'sha256:' + createHash('sha256').update(event + hook.command).digest('hex') });
         }
         const value = message.method === 'initialize' ? { userAgent: 'codex/0.160.0 controlled' } : message.method === 'config/read' ?
-          { config: nativeConfig, layers: [] } : message.method === 'hooks/list' ? { data: [{ cwd: root, hooks }] } : { data: [] };
+          { config: nativeConfig, layers: timing?.configLayers ?? [] } : message.method === 'hooks/list' ? { data: [{ cwd: root, hooks }] } : { data: [] };
         await streams.stdout(Buffer.from(JSON.stringify({ id: message.id, result: value }) + '\n'));
       } })().catch(() => {});
     } else void (async () => {
@@ -62,17 +68,19 @@ async function fixture(t, discovery = true, terminal = false, managedHooks = fal
     })();
     return lease;
   } };
-  if (terminal) port.launchTerminal = async (executable, invocation, streams, size) => {
-    terminalEvents.push({ kind: 'launch', size });
-    const lease = await port.launch(executable, invocation, { stdin: streams.input, stdout: streams.output, stderr: streams.output });
-    return { ...lease, resize: async size => { terminalEvents.push({ kind: 'resize', size }); } };
+  if (useHostConsole) port.launchConsole = async (_executable, invocation) => {
+    calls.push(invocation);
+    consoleCalls.push(invocation);
+    const result = { kind: 'exit', code: 23 };
+    const claim = { kind: 'released', lease: String(calls.length), backend: 'controlled', result };
+    return { id: claim.lease, result: Promise.resolve(result), completed: Promise.resolve(claim),
+      claim: () => claim, stop: async () => claim };
   };
   const argv = ['-m', 'operator-model', '-c', 'approval_policy="on-request"', 'exec', '--', 'literal $HOME', '', '東京'];
   const invocation = { argv, cwd: root, environment: { PATH: bin, PATHEXT: '.CMD;.EXE', CODEX_HOME: root, GESTALT_HOME: root, TMPDIR: 'operator-tmp-value', RETAINED: 'kept' } };
   const streams = { stdin: (async function* () { yield input; })(), stdout: async bytes => out.push(Buffer.from(bytes)), stderr: async bytes => err.push(Buffer.from(bytes)) };
-  return { invocation, input, calls, nativeInput, out, err, terminalEvents, nativeConfig, commands: new RuntimeCommands(invocation, streams, process.execPath, port,
-    terminal ? { size: () => ({ columns: 113, rows: 39 }), enter: () => { terminalEvents.push({ kind: 'enter' }); return () => terminalEvents.push({ kind: 'restore' }); },
-      onResize: listener => { terminalEvents.push({ kind: 'subscribe' }); listener(); return () => terminalEvents.push({ kind: 'unsubscribe' }); } } : undefined) };
+  return { root, invocation, input, calls, nativeInput, out, err, consoleCalls, nativeConfig, sandboxCalls,
+    commands: new RuntimeCommands(invocation, streams, process.execPath, port, useHostConsole) };
 }
 for (const discovery of [true, false]) test(`host capability composition preserves native argv/streams/defaults with discovery ${discovery ? 'available' : 'unavailable'}`, { timeout: 10000 }, async t => {
   const f = await fixture(t, discovery); assert.equal(await launchCapabilities(f.commands, f.invocation, process.execPath), 23);
@@ -144,15 +152,71 @@ for (const refusal of [false, true]) test(`managed native hook trust ${refusal ?
   assert.equal(f.commands.unknown.length, 0); assert.equal(f.commands.active.size, 0);
 });
 
-test('interactive capability launch uses the owned terminal and restores it after settlement', { timeout: 10000 }, async t => {
+test('interactive capability launch uses the host console only for the final Codex command', { timeout: 10000 }, async t => {
   const f = await fixture(t, true, true);
   assert.equal(await launchCapabilities(f.commands, f.invocation, process.execPath), 23);
-  assert.equal(f.calls.filter(call => call.argv[0] !== 'app-server').length, 1);
-  assert.deepEqual(f.terminalEvents.map(event => event.kind), ['enter', 'launch', 'subscribe', 'resize', 'unsubscribe', 'restore']);
-  assert.deepEqual(f.terminalEvents.find(event => event.kind === 'launch').size, { columns: 113, rows: 39 });
-  assert.deepEqual(Buffer.concat(f.nativeInput), f.input);
-  assert.deepEqual(Buffer.concat(f.out), Buffer.concat([Buffer.from([255, 0, 13, 10]), Buffer.from('native-stderr\n')]));
+  assert.equal(f.consoleCalls.length, 1);
+  assert.deepEqual(f.calls.filter(call => call.argv[0] !== 'app-server'), f.consoleCalls);
+  assert.deepEqual(f.nativeInput, []);
+  assert.deepEqual(f.out, []);
   assert.equal(f.commands.active.size, 0); assert.equal(f.commands.unknown.length, 0);
+});
+
+test('Windows preflight uses the requested workspace and backend before opening the console', async t => {
+  const f = await fixture(t, true, true);
+  f.invocation.environment.SystemRoot = 'C:\\Windows';
+  const workspace = path.join(f.root, 'selected workspace');
+  await mkdir(workspace);
+  f.invocation.argv = ['-C', workspace, '-c', 'windows.sandbox=mxc'];
+  assert.equal(await launchCapabilities(f.commands, f.invocation, process.execPath, 'win32'), 23);
+  assert.equal(f.sandboxCalls.length, 1);
+  const [{ invocation, params }] = f.sandboxCalls;
+  assert.equal(invocation.cwd, workspace);
+  assert.equal(params.cwd, workspace);
+  assert.ok(invocation.argv.includes('windows.sandbox=mxc'));
+  assert.equal(invocation.environment.CODEX_HOME, f.root);
+  assert.ok(params.command[0].endsWith('System32\\WindowsPowerShell\\v1.0\\powershell.exe'));
+  assert.equal(f.consoleCalls.length, 1);
+  assert.ok(f.calls.indexOf(invocation) < f.calls.indexOf(f.consoleCalls[0]));
+  assert.deepEqual((await readdir(f.root)).filter(name => name.startsWith('.gestalt-sandbox-check-')), []);
+});
+
+test('Windows preflight uses sandbox settings from the selected Codex configuration profile', async t => {
+  const f = await fixture(t, true, true, false, false, {
+    configLayers: [{ name: { type: 'user' }, config: { windows: { sandbox: 'elevated' } } }],
+  });
+  f.invocation.environment.SystemRoot = 'C:\\Windows';
+  f.invocation.argv = ['-p', 'selected'];
+  await writeFile(path.join(f.root, 'selected.config.toml'), 'default_permissions = "workspace-git"\n[windows]\nsandbox = "mxc"\n');
+  assert.equal(await launchCapabilities(f.commands, f.invocation, process.execPath, 'win32'), 23);
+  const [{ invocation }] = f.sandboxCalls;
+  assert.ok(invocation.argv.includes('windows={"sandbox"="mxc"}'));
+  assert.ok(invocation.argv.includes('default_permissions="workspace-git"'));
+  assert.deepEqual(f.consoleCalls[0].argv.slice(1, 3), ['-p', 'selected']);
+});
+
+for (const [label, response, diagnostic] of [
+  ['native sandbox refusal', { error: { code: -32603, message: 'elevated Windows sandbox requires effective `:root` read access' } }, /requires effective/],
+  ['write outside workspace', { result: { exitCode: 42, stdout: '', stderr: '' } }, /could open a file for writing/],
+  ['missing enforcement evidence', { result: { exitCode: 0, stdout: '', stderr: '' } }, /did not demonstrate/],
+]) test(`Windows prevents session launch after ${label}`, async t => {
+  const f = await fixture(t, true, true, false, false, { probe: () => response });
+  f.invocation.environment.SystemRoot = 'C:\\Windows';
+  assert.equal(await launchCapabilities(f.commands, f.invocation, process.execPath, 'win32'), 1);
+  assert.equal(f.sandboxCalls.length, 1);
+  assert.deepEqual(f.calls.filter(call => call.argv[0] !== 'app-server'), []);
+  assert.deepEqual(f.consoleCalls, []);
+  assert.match(Buffer.concat(f.err).toString(), diagnostic);
+  assert.deepEqual((await readdir(f.root)).filter(name => name.startsWith('.gestalt-sandbox-check-')), []);
+});
+
+test('Windows rejects an explicit unsandboxed session before the native launch', async t => {
+  const f = await fixture(t, true, true);
+  f.invocation.argv = ['--dangerously-bypass-approvals-and-sandbox', 'exec', 'prompt'];
+  assert.equal(await launchCapabilities(f.commands, f.invocation, process.execPath, 'win32'), 1);
+  assert.deepEqual(f.sandboxCalls, []);
+  assert.deepEqual(f.consoleCalls, []);
+  assert.match(Buffer.concat(f.err).toString(), /an unsandboxed Codex launch was requested/);
 });
 
 test('a selected skill profile produces one session override and stays out of the Codex environment', async t => {

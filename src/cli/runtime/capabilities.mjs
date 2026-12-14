@@ -7,14 +7,15 @@ import { scratchEnvironment, scratchJson, scratchBorrow, scratchRelease } from '
 import { createInterface } from 'node:readline';
 import { readFile, realpath, access } from 'node:fs/promises';
 import { constants } from 'node:fs';
-import { resolve } from 'node:path';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { nodeHookCommand, associationHookProgram } from './hook-command.mjs';
 import { diagnosticEnvironment } from './commands.ts';
+import { verifyWindowsSandbox } from './sandbox.ts';
 
 
-export async function launchCapabilities(commands, invocation, manager) {
+export async function launchCapabilities(commands, invocation, manager, platform = globalThis.process.platform) {
 const listeners = [];
 let writing = Promise.resolve();
 const sink = write => ({write(bytes) { writing = writing.then(()=>write(Buffer.from(bytes))); return true; }});
@@ -85,13 +86,15 @@ let rawSkillConfig;
 let explicitSkills = {};
 let remote = false;
 let namedProfile;
+let sandboxMode, bypassSandbox = false;
+const additionalRoots = [];
 let configInsertion;
 for (let i = 0; i < args.length && args[i] !== '--'; i++) {
   const option = args[i];
   let config;
   if (option === '-c' || option === '--config') config = args[++i];
   else if (option.startsWith('--config=')) config = option.slice(9);
-  else if (option.startsWith('-c') && option.length > 2) config = option.slice(2);
+  else if (option.startsWith('-c') && option.length > 2) config = option.slice(2).replace(/^=/, '');
   if (config !== undefined) {
     configInsertion = i + 1;
     flags.push('-c', config);
@@ -106,32 +109,40 @@ for (let i = 0; i < args.length && args[i] !== '--'; i++) {
     if (/^skills\.config\s*=/.test(config)) rawSkillConfig = config.slice(config.indexOf('=') + 1).trim();
   } else if (option === '-C' || option === '--cd') cwd = resolve(cwd, args[++i] ?? '.');
   else if (option.startsWith('--cd=')) cwd = resolve(cwd, option.slice(5));
-  else if (option.startsWith('-C') && option.length > 2) cwd = resolve(cwd, option.slice(2));
+  else if (option.startsWith('-C') && option.length > 2) cwd = resolve(cwd, option.slice(2).replace(/^=/, ''));
   else if (option === '-p' || option === '--profile') { namedProfile = args[++i]; }
   else if (option.startsWith('--profile=')) namedProfile = option.slice(10);
-  else if (option.startsWith('-p') && option.length > 2) namedProfile = option.slice(2);
+  else if (option.startsWith('-p') && option.length > 2) namedProfile = option.slice(2).replace(/^=/, '');
+  else if (option === '-s' || option === '--sandbox') sandboxMode = args[++i];
+  else if (option.startsWith('--sandbox=')) sandboxMode = option.slice(10);
+  else if (option.startsWith('-s') && option.length > 2) sandboxMode = option.slice(2).replace(/^=/, '');
+  else if (option === '--full-auto' || option === '--auto-review') sandboxMode ||= 'workspace-write';
+  else if (option === '--yolo' || option === '--dangerously-bypass-approvals-and-sandbox') bypassSandbox = true;
+  else if (option === '--add-dir') additionalRoots.push(args[++i] ?? '.');
+  else if (option.startsWith('--add-dir=')) additionalRoots.push(option.slice(10));
   else if (option === '--enable' || option === '--disable') flags.push('-c', `features.${args[++i]}=${option === '--enable'}`);
   else if (option.startsWith('--enable=') || option.startsWith('--disable=')) {
     const [setting, feature] = option.split('=', 2);
     flags.push('-c', `features.${feature}=${setting === '--enable'}`);
   }
-  else if (option.startsWith('--remote')) remote = true;
+  else if (option === '--remote' || option.startsWith('--remote=')) remote = true;
 }
 
-async function snapshot(extra = [], hooksOnly = false, beforeFlags = false, deadline = readinessDeadline) {
+async function snapshot(extra = [], hooksOnly = false, beforeFlags = false, deadline = readinessDeadline, verify) {
   const remaining = Math.max(0, deadline - Date.now());
   if (!remaining) throw new Error('readiness-deadline');
   const child = spawn('codex', ['app-server', '--stdio', ...(beforeFlags ? extra.flatMap(value => ['-c', value]) : []), ...flags, ...(!beforeFlags ? extra.flatMap(value => ['-c', value]) : [])], {
-    cwd, env: discoveryEnvironment, stdio: ['pipe', 'pipe', 'ignore'],
+    cwd, env: verify ? environment : discoveryEnvironment, stdio: ['pipe', 'pipe', 'ignore'],
   });
   const previousChild = currentChild;
   currentChild = child;
   const pending = new Map();
   let id = 0;
-  const fail = () => { for (const value of pending.values()) value.reject(new Error('config-unavailable')); pending.clear(); };
-  child.on('error', fail);
-  child.on('exit', fail);
-  child.stdin.on('error', fail);
+  const fail = (reason = 'config-unavailable') => {
+    for (const value of pending.values()) value.reject(new Error(reason)); pending.clear();
+  };
+  for (const stream of [child, child.stdin]) stream.on('error', () => fail());
+  child.on('exit', () => fail());
   const lines = createInterface({ input: child.stdout });
   lines.on('line', line => {
     let message;
@@ -139,17 +150,18 @@ async function snapshot(extra = [], hooksOnly = false, beforeFlags = false, dead
     const waiter = pending.get(message.id);
     if (!waiter) return;
     pending.delete(message.id);
-    message.error ? waiter.reject(new Error('config-unavailable')) : waiter.resolve(message.result);
+    message.error ? waiter.reject(new Error(verify ? message.error.message ?? 'sandbox probe failed' : 'config-unavailable')) : waiter.resolve(message.result);
   });
   const request = (method, params) => new Promise((resolve, reject) => {
     const next = ++id;
     pending.set(next, { resolve, reject });
     child.stdin.write(`${JSON.stringify({ id: next, method, params })}\n`);
   });
-  const timer = setTimeout(() => { fail(); child.kill(); }, Math.min(5000, remaining));
+  const timer = setTimeout(() => { fail(verify ? 'sandbox probe timed out' : 'config-unavailable'); child.kill(); }, verify ? remaining : Math.min(5000, remaining));
   try {
     const initialized = await request('initialize', { clientInfo: { name: 'gestalt-capability-config', version: '1' }, capabilities: {} });
     child.stdin.write(`${JSON.stringify({ method: 'initialized', params: {} })}\n`);
+    if (verify) return await verify(request);
     if (hooksOnly) return await request('hooks/list', { cwds: [cwd] });
     const config = await request('config/read', { cwd, includeLayers: true });
     const skills = await request('skills/list', { cwds: [cwd], forceReload: true });
@@ -166,14 +178,12 @@ async function snapshot(extra = [], hooksOnly = false, beforeFlags = false, dead
 }
 
 async function launch(launchArgs) {
+  if (platform === 'win32' && !remote && !await checkWindowsSandbox())
+    return { code: interrupted ? interruptionCode : 1, startupFailed: new Set() };
   if (playwrightController) return playwrightController(launchArgs);
-  if (commands.terminal) {
-    const lease = await commands.launchTerminal('codex', launchArgs, environment, process.cwd());
-    const result = await lease.result;
-    await lease.stop();
-    return { code: result.kind === 'exit' ? result.code : result.kind === 'signal' ?
-      (Number.isInteger(Number(result.signal)) ? 128 + Number(result.signal) : result.signal === 'SIGINT' ? 130 : 143) : 1,
-      startupFailed: new Set() };
+  if (commands.useHostConsole) {
+    const code = await commands.runConsole('codex', launchArgs, environment, process.cwd());
+    return { code, startupFailed: new Set() };
   }
   const child = spawn('codex', launchArgs, { cwd: process.cwd(), env: environment,
     // Node's own stdin carries this program. Open the inherited terminal/stdin
@@ -207,7 +217,8 @@ try { state = await snapshot(); } catch { diagnose('native-config-unavailable');
 // Codex 0.160 profile-v2 files overlay the base user layer, then projects
 // and session flags win. Only readiness-relevant settings are adapted; the
 // actual CLI retains --profile and loads all other settings natively.
-const profileKeys = ['approval_policy', 'apps', 'mcp_servers', 'plugins', 'skills', 'hooks', 'features', 'projects', 'developer_instructions'];
+const sandboxProfileKeys = ['windows', 'features', 'permissions', 'default_permissions', 'sandbox_mode', 'sandbox_workspace_write', 'projects'];
+const profileKeys = ['approval_policy', 'apps', 'mcp_servers', 'plugins', 'skills', 'hooks', 'developer_instructions', ...sandboxProfileKeys];
 const table = value => value && typeof value === 'object' && !Array.isArray(value);
 const merge = (base, overlay) => {
   for (const [key, value] of Object.entries(overlay ?? {})) {
@@ -238,6 +249,8 @@ async function resolveNamedProfile(state, deadline = readinessDeadline, includeS
     }
     if (!inserted) throw new Error('profile-layer-unavailable');
     state.config = { ...state.config, ...effective };
+    state.sandboxOverrides = sandboxProfileKeys.filter(key => Object.hasOwn(profile, key) && effective[key] != null)
+      .map(key => `${key}=${toml(effective[key])}`);
     // Plugin inclusion is discovered by the native catalog, not inferred from
     // the profile text. No credentials or unrelated settings enter argv.
     if (profile.plugins && includeSkills) {
@@ -495,6 +508,27 @@ async function selection() {
     selected = compose(false);
   }
   return selected;
+}
+async function checkWindowsSandbox() {
+  try {
+    if (bypassSandbox || sandboxMode === 'danger-full-access')
+      throw new Error('an unsandboxed Codex launch was requested');
+    if (namedProfile && !state) throw new Error('the selected Codex configuration profile could not be resolved');
+    if (additionalRoots.some(root => {
+      const location = relative(resolve(cwd, root), environment.CODEX_HOME);
+      return location === '' || !isAbsolute(location) && location !== '..' && !location.startsWith('..' + sep);
+    })) throw new Error('an additional writable directory includes CODEX_HOME');
+    const overrides = [...(state?.sandboxOverrides ?? []), ...(sandboxMode ? [`sandbox_mode=${toml(sandboxMode)}`] : [])];
+    const unverified = commands.unknown.length;
+    await verifyWindowsSandbox(environment, command => snapshot(overrides, false, false, Date.now() + 15000,
+      request => request('command/exec', { command, cwd, outputBytesCap: 4096, timeoutMs: 10000 })));
+    if (commands.unknown.length !== unverified) throw new Error('sandbox probe process cleanup could not be verified');
+    return true;
+  } catch (error) {
+    const reason = String(error?.message ?? error).replace(/[\r\n\0]/g, ' ').slice(0, 512);
+    process.stderr.write(`gestalt: Codex session blocked because Windows sandbox enforcement could not be verified (${reason}).\n`);
+    return false;
+  }
 }
 let result = await launch(appendFlags(await selection()));
 // Drop only the failed optional connection, preserving the independent service.

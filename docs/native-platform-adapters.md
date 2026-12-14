@@ -212,7 +212,8 @@ delivery gates; building this artifact does not switch the installed command.
 
 The consumer integration lane exercises the actual Codex binary, accepted
 installed Org scripts, inherited scratch and authenticated host IPC. Windows
-uses Job/ConPTY authority; Unix retains the existing launch/sandbox backend and
+uses Job ownership. Interactive Codex uses the caller's Windows console, and
+terminal test harnesses can allocate a ConPTY. Unix retains the existing launch/sandbox backend and
 host identity. A caller-only mapped UID namespace is not a Unix compatibility
 backend. A refusal must retain authority and explain the prerequisite; ownership
 checks are never weakened to turn it into a pass.

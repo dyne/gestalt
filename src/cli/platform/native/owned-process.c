@@ -628,7 +628,13 @@ static wchar_t *command_line(int argc, wchar_t **argv) {
   }
   return line;
 }
-static int run_owned_windows(int argc, wchar_t **argv, unsigned int grace) {
+static BOOL WINAPI host_console_control(DWORD event) {
+  /* The foreground payload still receives the event. Keep the job owner alive
+   * while it waits for the payload and restores the caller's console modes. */
+  return event == CTRL_C_EVENT || event == CTRL_BREAK_EVENT;
+}
+
+static int run_owned_windows(int argc, wchar_t **argv, unsigned int grace, BOOL host_console) {
   HANDLE job = CreateJobObjectW(NULL, NULL); if (!job) return 2;
   JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits; memset(&limits, 0, sizeof(limits));
   /* Neither BREAKAWAY_OK nor SILENT_BREAKAWAY_OK. No name and no inherited
@@ -637,10 +643,26 @@ static int run_owned_windows(int argc, wchar_t **argv, unsigned int grace) {
   if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits))) { CloseHandle(job); return 2; }
   SECURITY_ATTRIBUTES security = { sizeof(security), NULL, TRUE };
   HANDLE input_read = NULL, input_write = NULL, output_read = NULL, output_write = NULL, error_read = NULL, error_write = NULL;
-  if (!CreatePipe(&input_read, &input_write, &security, 0) || !CreatePipe(&output_read, &output_write, &security, 0) ||
+  DWORD input_mode = 0, output_mode = 0;
+  if (host_console) {
+    /* stdin/stdout of the helper are its private control channel. Open the
+     * shared console for the payload and preserve the caller's stderr. */
+    input_read = CreateFileW(L"CONIN$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                            &security, OPEN_EXISTING, 0, NULL);
+    output_write = CreateFileW(L"CONOUT$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                               &security, OPEN_EXISTING, 0, NULL);
+    HANDLE self = GetCurrentProcess();
+    if (!GetConsoleMode(input_read, &input_mode) || !GetConsoleMode(output_write, &output_mode) ||
+        !DuplicateHandle(self, GetStdHandle(STD_ERROR_HANDLE), self, &error_write, 0, TRUE, DUPLICATE_SAME_ACCESS) ||
+        !SetConsoleCtrlHandler(host_console_control, TRUE)) {
+      message('X', "Owned launch could not open the caller's Windows console");
+      CloseHandle(job); return 2;
+    }
+  } else if (!CreatePipe(&input_read, &input_write, &security, 0) || !CreatePipe(&output_read, &output_write, &security, 0) ||
       (!terminal_columns && !CreatePipe(&error_read, &error_write, &security, 0))) { CloseHandle(job); return 2; }
-  if (!SetHandleInformation(input_write, HANDLE_FLAG_INHERIT, 0) || !SetHandleInformation(output_read, HANDLE_FLAG_INHERIT, 0) ||
-      (!terminal_columns && !SetHandleInformation(error_read, HANDLE_FLAG_INHERIT, 0))) { CloseHandle(job); return 2; }
+  if (!host_console &&
+      (!SetHandleInformation(input_write, HANDLE_FLAG_INHERIT, 0) || !SetHandleInformation(output_read, HANDLE_FLAG_INHERIT, 0) ||
+       (!terminal_columns && !SetHandleInformation(error_read, HANDLE_FLAG_INHERIT, 0)))) { CloseHandle(job); return 2; }
   HPCON terminal = NULL;
   if (terminal_columns) {
     COORD dimensions = { (SHORT)terminal_columns, (SHORT)terminal_rows };
@@ -659,10 +681,12 @@ static int run_owned_windows(int argc, wchar_t **argv, unsigned int grace) {
   }
   /* A private helper console permits best-effort CTRL_BREAK to the owned
    * process group without broadcasting to the controller or other processes. */
-  FreeConsole(); BOOL console = terminal_columns ? FALSE : AllocConsole();
+  BOOL console = FALSE;
+  if (!host_console) { FreeConsole(); if (!terminal_columns) console = AllocConsole(); }
   if (console) { HWND window = GetConsoleWindow(); if (window) ShowWindow(window, SW_HIDE); }
   STARTUPINFOEXW startup; memset(&startup, 0, sizeof(startup)); startup.StartupInfo.cb = sizeof(startup);
-  startup.StartupInfo.dwFlags = terminal_columns ? 0 : STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
+  startup.StartupInfo.dwFlags = terminal_columns ? 0 : STARTF_USESTDHANDLES;
+  if (!terminal_columns && !host_console) startup.StartupInfo.dwFlags |= STARTF_USESHOWWINDOW;
   startup.StartupInfo.wShowWindow = SW_HIDE; startup.StartupInfo.hStdInput = input_read;
   startup.StartupInfo.hStdOutput = output_write; startup.StartupInfo.hStdError = error_write; startup.lpAttributeList = attributes;
   PROCESS_INFORMATION process; memset(&process, 0, sizeof(process));
@@ -676,9 +700,11 @@ static int run_owned_windows(int argc, wchar_t **argv, unsigned int grace) {
     message('X', "Owned ConPTY standard-handle isolation failed before payload launch"); CloseHandle(job); free(line); return 2;
   }
   BOOL created = line && CreateProcessW(argv[0], line, NULL, NULL, terminal_columns ? FALSE : TRUE,
-      EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | (terminal_columns ? 0 : CREATE_NEW_PROCESS_GROUP), NULL, NULL, &startup.StartupInfo, &process);
+      EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | (terminal_columns || host_console ? 0 : CREATE_NEW_PROCESS_GROUP),
+      NULL, NULL, &startup.StartupInfo, &process);
   DWORD creation_error = created ? 0 : (line ? GetLastError() : line_error); free(line); DeleteProcThreadAttributeList(attributes); free(attributes);
-  CloseHandle(input_read); CloseHandle(output_write); if (error_write) CloseHandle(error_write);
+  if (!host_console || !created) { CloseHandle(input_read); CloseHandle(output_write); }
+  if (error_write) CloseHandle(error_write);
   if (!created) {
     char reason[128]; snprintf(reason, sizeof(reason), "spawn-error:Atomic job launch failed (%lu)", (unsigned long)creation_error); message('F', reason);
     DWORD active;
@@ -693,15 +719,20 @@ static int run_owned_windows(int argc, wchar_t **argv, unsigned int grace) {
    * then, and leave any unsettled handle to process teardown. */
   static struct pump output, error;
   output.source = output_read; output.kind = 'O'; error.source = error_read; error.kind = 'B';
-  HANDLE pumps[2] = {CreateThread(NULL, 0, pump_output, &output, 0, NULL), terminal_columns ? NULL : CreateThread(NULL, 0, pump_output, &error, 0, NULL)};
-  if (!pumps[0] || (!terminal_columns && !pumps[1])) { CloseHandle(job); return 2; }
+  HANDLE pumps[2] = {NULL, NULL};
   static struct windows_input input;
-  InitializeSRWLock(&input.write_lock);
-  input.pipe = input_write; input.ready = CreateEventW(NULL, FALSE, FALSE, NULL);
-  HANDLE input_pump = input.ready ? CreateThread(NULL, 0, pump_windows_input, &input, 0, NULL) : NULL;
-  if (!input_pump) {
-    if (input.ready) CloseHandle(input.ready);
-    CloseHandle(input_write); CloseHandle(job); return 2;
+  HANDLE input_pump = NULL;
+  if (!host_console) {
+    pumps[0] = CreateThread(NULL, 0, pump_output, &output, 0, NULL);
+    if (!terminal_columns) pumps[1] = CreateThread(NULL, 0, pump_output, &error, 0, NULL);
+    if (!pumps[0] || (!terminal_columns && !pumps[1])) { CloseHandle(job); return 2; }
+    InitializeSRWLock(&input.write_lock);
+    input.pipe = input_write; input.ready = CreateEventW(NULL, FALSE, FALSE, NULL);
+    input_pump = input.ready ? CreateThread(NULL, 0, pump_windows_input, &input, 0, NULL) : NULL;
+    if (!input_pump) {
+      if (input.ready) CloseHandle(input.ready);
+      CloseHandle(input_write); CloseHandle(job); return 2;
+    }
   }
   message('R', "windows-job");
   int stopping = 0, root_exited = 0, proven = 0; ULONGLONG deadline = 0; DWORD root_code = 1;
@@ -709,7 +740,7 @@ static int run_owned_windows(int argc, wchar_t **argv, unsigned int grace) {
     DWORD available = 0; BOOL control = PeekNamedPipe(control_input, NULL, 0, NULL, &available, NULL);
     if (!control || available) {
       uint32_t size; int kind = control ? read_frame(&size) : -1;
-      if (kind == 'I' || kind == 'E') { if (queue_windows_input(&input, input_pump, kind, size)) break; }
+      if (!host_console && (kind == 'I' || kind == 'E')) { if (queue_windows_input(&input, input_pump, kind, size)) break; }
       else if (kind == 'W' && terminal_columns) {
         if (size != 4) { message('X', "Invalid terminal resize frame"); break; }
         unsigned int columns = payload[1] | (unsigned int)payload[2] << 8, rows = payload[3] | (unsigned int)payload[4] << 8;
@@ -740,7 +771,14 @@ static int run_owned_windows(int argc, wchar_t **argv, unsigned int grace) {
   /* Close the kill-on-close job promptly if the loop lost verification. A
    * failed input join must also exit without waiting on the output writer. */
   if (!proven) CloseHandle(job);
-  int input_stopped = stop_windows_input(&input, input_pump);
+  int input_stopped = input_pump ? stop_windows_input(&input, input_pump) : 0;
+  if (host_console) {
+    if (!proven) WaitForSingleObject(process.hProcess, 5000);
+    SetConsoleMode(input_read, input_mode);
+    SetConsoleMode(output_write, output_mode);
+    CloseHandle(input_read);
+    CloseHandle(output_write);
+  }
   if (!proven) return 2;
   if (input_stopped || input_flag(&input.failed)) { CloseHandle(job); return 2; }
   if (terminal) {
@@ -750,7 +788,7 @@ static int run_owned_windows(int argc, wchar_t **argv, unsigned int grace) {
     if (!closer || WaitForSingleObject(closer, 5000) != WAIT_OBJECT_0) { message('X', "Owned ConPTY close did not settle"); CloseHandle(job); return 2; }
     CloseHandle(closer);
   }
-  if (WaitForMultipleObjects(terminal_columns ? 1 : 2, pumps, TRUE, 5000) != WAIT_OBJECT_0) { message('X', "Owned output did not settle after empty job proof"); CloseHandle(job); return 2; }
+  if (!host_console && WaitForMultipleObjects(terminal_columns ? 1 : 2, pumps, TRUE, 5000) != WAIT_OBJECT_0) { message('X', "Owned output did not settle after empty job proof"); CloseHandle(job); return 2; }
   /* Empty job accounting can precede the process object's termination signal.
    * Keep the original handle, bound its settlement, then query its final code. */
   DWORD root_wait = WaitForSingleObject(process.hProcess, 5000);
@@ -760,7 +798,10 @@ static int run_owned_windows(int argc, wchar_t **argv, unsigned int grace) {
     message('X', reason); CloseHandle(job); return 2;
   }
   if (!GetExitCodeProcess(process.hProcess, &root_code) || input_flag(&output_failed)) { message('X', "Owned root result/output verification failed after signalled handle"); CloseHandle(job); return 2; }
-  CloseHandle(pumps[0]); if (pumps[1]) CloseHandle(pumps[1]); CloseHandle(output_read); if (error_read) CloseHandle(error_read);
+  if (pumps[0]) CloseHandle(pumps[0]);
+  if (pumps[1]) CloseHandle(pumps[1]);
+  if (output_read) CloseHandle(output_read);
+  if (error_read) CloseHandle(error_read);
   char result[64]; snprintf(result, sizeof(result), "exit:%lu", (unsigned long)root_code); message('F', result);
   /* This handle identifies the same job created before launch, with breakaway
    * disabled. No PID scan, parent-exit inference or elapsed-time empty claim. */
@@ -799,14 +840,16 @@ int wmain(int argc, wchar_t **argv) {
   if (argc < 7 || wcscmp(argv[1], L"--controller") || wcscmp(argv[3], L"--grace")) return 2;
   wchar_t *end; long grace = wcstol(argv[4], &end, 10); if (*end || grace < 0 || grace > 60000) return 2;
   int target = 6;
+  BOOL host_console = !wcscmp(argv[5], L"--host-console");
+  if (host_console) target = 7;
   if (!wcscmp(argv[5], L"--terminal")) {
     if (argc < 10) return 2;
     long columns = wcstol(argv[6], &end, 10); if (*end || columns < 1 || columns > 32767) return 2;
     long rows = wcstol(argv[7], &end, 10); if (*end || rows < 1 || rows > 32767) return 2;
     terminal_columns = (unsigned int)columns; terminal_rows = (unsigned int)rows; target = 9;
   }
-  if (wcscmp(argv[target - 1], L"--")) return 2;
+  if (argc <= target || wcscmp(argv[target - 1], L"--")) return 2;
   uint32_t size; if (read_frame(&size) != 'L' || size) return 2;
-  return run_owned_windows(argc - target, argv + target, (unsigned int)grace);
+  return run_owned_windows(argc - target, argv + target, (unsigned int)grace, host_console);
 }
 #endif

@@ -1,4 +1,4 @@
-import { cp, mkdir, readFile, realpath, rename, rm, stat, unlink } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, realpath, rename, rm, stat, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { linuxCodexExecutable } from './linux-codex-executable.mjs';
@@ -18,6 +18,49 @@ const setupCapabilities = ['async-owned-commands-v1', 'host-filesystem-v1', 'sha
 // Agents main does not yet ship the native setup API. Use the release-tested
 // revision for new default Windows registrations until that API reaches main.
 const windowsAgentsRevision = '3ace4218f3aba2daa60f5366e9c4a96ee231f9c1';
+
+function unavailableToolDirectory(error: unknown): boolean {
+  return ['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM'].includes((error as NodeJS.ErrnoException).code ?? '');
+}
+
+async function directToolDirectory(root: string): Promise<boolean> {
+  try {
+    if (!(await optionalStat(root))?.isDirectory()) return false;
+    return (await realpath(root)).toLowerCase() === root.toLowerCase();
+  } catch (error) {
+    if (!unavailableToolDirectory(error)) throw error;
+    return false;
+  }
+}
+
+/** Grant installed tools by their direct paths, without following a redirected
+ * directory into another part of the filesystem. */
+export async function windowsToolchainReadRoots({ driveRoot = 'C:\\', localAppData }: {
+  driveRoot?: string; localAppData?: string;
+} = {}): Promise<string[]> {
+  const roots: string[] = [];
+  for (const installation of ['msys64', 'Program Files/Microsoft Visual Studio']) {
+    const root = path.join(driveRoot, installation);
+    if (await directToolDirectory(root)) roots.push(root);
+  }
+  if (!localAppData || !path.isAbsolute(localAppData)) return roots;
+  const winget = path.join(localAppData, 'Microsoft', 'WinGet');
+  const packages = path.join(winget, 'Packages');
+  if (!await directToolDirectory(packages)) return roots;
+  const entries = await readdir(packages, { withFileTypes: true }).catch(error => {
+    if (!unavailableToolDirectory(error)) throw error;
+    return [];
+  });
+  const packageRoots: string[] = [];
+  for (const entry of entries.filter(entry => entry.isDirectory()).sort((a, b) => a.name.localeCompare(b.name))) {
+    const root = path.join(packages, entry.name);
+    if (await directToolDirectory(root)) packageRoots.push(root);
+  }
+  const links = path.join(winget, 'Links');
+  if (packageRoots.length && await directToolDirectory(links)) packageRoots.push(links);
+  roots.push(...packageRoots);
+  return roots;
+}
 
 /** Move an unregistered marketplace cache out of Codex's install path. */
 async function moveMarketplaceCache(source: string, destination: string): Promise<boolean> {
@@ -99,7 +142,8 @@ export async function setupAgents(context: SetupContext, mode: 'install' | 'upgr
     const cacheRoots = [cacheDir];
     if (!windows && XDG_RUNTIME_DIR && path.isAbsolute(XDG_RUNTIME_DIR))
       cacheRoots.push(path.join(XDG_RUNTIME_DIR, 'ccache-tmp'));
-    const readRoots = [...new Set([codexHome, gestaltHome, ...['.agents', '.local', '.config'].map(name => path.join(userHome, name))])];
+    const readRoots = [codexHome, gestaltHome, ...['.agents', '.local', '.config'].map(name => path.join(userHome, name))];
+    if (windows) readRoots.push(...await windowsToolchainReadRoots({ localAppData }));
     if (process.platform === 'linux') {
       const binary = linuxCodexExecutable(codex, createRequire(import.meta.url), process.arch);
       if (binary) readRoots.push(binary);

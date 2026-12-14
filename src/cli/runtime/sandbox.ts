@@ -1,10 +1,48 @@
 import { randomUUID } from 'node:crypto';
-import { readFile, rm } from 'node:fs/promises';
+import { readFile, rm, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { NativePrivateStorage } from '../platform/storage.ts';
 import { diagnosticEnvironment } from './commands.ts';
 import type { DiagnosticContext } from './diagnostics.ts';
+import type { Environment } from '../contracts.ts';
+
+interface SandboxCommandResult { exitCode?: number; stdout?: string; stderr?: string }
+
+/** Prove Codex can run a Windows command while denying a write outside the workspace.
+ * The launcher creates the file, and the probe only opens it without modifying it. */
+export async function verifyWindowsSandbox(environment: Environment,
+  run: (command: string[]) => Promise<SandboxCommandResult>): Promise<void> {
+  const { CODEX_HOME, SystemRoot } = environment;
+  if (!CODEX_HOME || !path.isAbsolute(CODEX_HOME) || !SystemRoot || !path.win32.isAbsolute(SystemRoot))
+    throw new Error('CODEX_HOME or the Windows system directory is unavailable');
+  const probe = path.join(CODEX_HOME, '.gestalt-sandbox-check-' + randomUUID());
+  const marker = 'GESTALT_SANDBOX_DENIED_WRITE';
+  const code = [
+    "$ErrorActionPreference = 'Stop'",
+    'try {',
+    `  $file = [IO.File]::Open('${probe.replaceAll("'", "''")}', 'Open', 'Write')`,
+    '  $file.Dispose()',
+    '  exit 42',
+    '} catch {',
+    '  for ($cause = $_.Exception; $null -ne $cause; $cause = $cause.InnerException) {',
+    '    if ($cause -is [UnauthorizedAccessException] -or ($cause.HResult -band 0xffff) -in 5, 19, 1314) {',
+    `      [Console]::WriteLine('${marker}')`,
+    '      exit 0',
+    '    }',
+    '  }',
+    '  throw',
+    '}',
+  ].join('\n');
+  const shell = path.win32.join(SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  await writeFile(probe, '', { flag: 'wx', mode: 0o600 });
+  try {
+    const result = await run([shell, '-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(code, 'utf16le').toString('base64')]);
+    if (result?.exitCode === 42) throw new Error('Codex could open a file for writing in its read-only profile home');
+    if (result?.exitCode !== 0 || result.stdout?.trim() !== marker)
+      throw new Error(result?.stderr?.trim() || 'Codex did not demonstrate Windows sandbox enforcement');
+  } finally { await unlink(probe); }
+}
 
 export interface SandboxReport { readonly ready: boolean; readonly reason: string; readonly diagnostic?: string;
   readonly platform: string; readonly userNamespaces: Readonly<Record<string, string | null>>; readonly retained?: string }

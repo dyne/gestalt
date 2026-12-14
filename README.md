@@ -1,25 +1,30 @@
 # Gestalt documentation
 
-The Dyne-styled VitePress documentation hub for Gestalt Agents and Gestalt
-Mobile. It includes the onboarding journey, operational guides, copied source
-documentation, a one-line installer, and the `gestalt` manager CLI.
+This repository hosts the VitePress documentation for Gestalt Agents and
+Gestalt Mobile. It also contains the one-line installer and the `gestalt`
+manager CLI.
 
-The manager is also distributed as the public npm package `@jaromil/gestalt`:
+## Install the manager
+
+Install the public npm package to run the same standalone manager as the Bash
+installer.
 
 ```sh
 npm install -g @jaromil/gestalt@latest --foreground-scripts
 gestalt cli
 ```
 
-It requires Bash, Node.js 24 or newer, and the Codex CLI on Linux or macOS.
-Global npm installation automatically reconciles Gestalt Agents and their
-context-mode runtime in the isolated profile when install scripts are allowed.
-With npm 12, use `npm install -g @jaromil/gestalt@latest --foreground-scripts --allow-scripts=@jaromil/gestalt`.
-Run `gestalt install` to add Mobile
-and the optional skill collection, or `gestalt agents install` to retry only Agents.
-The package contains the same standalone manager used by the Bash installer.
-See [npm release operations](docs/npm-releases.md)
-for packaging, trusted publishing, and first-publication setup.
+On Linux and macOS, the manager requires Bash, Node.js 24 or newer, and the
+Codex CLI. When npm allows install scripts, a global install sets up or updates
+Gestalt Agents and its context-mode runtime in the isolated profile. With npm
+12, run
+`npm install -g @jaromil/gestalt@latest --foreground-scripts --allow-scripts=@jaromil/gestalt`.
+Run `gestalt install` to add Mobile and the optional skill collection, or
+`gestalt agents install` to retry the Agents setup on its own. See
+[npm release operations](docs/npm-releases.md) for packaging, trusted
+publishing, and first-publication setup.
+
+## Develop and publish the site
 
 ```sh
 npm ci
@@ -28,155 +33,186 @@ npm run test:package
 npm run build
 ```
 
-Use `BASE_PATH=/gestalt/ npm run build` for the intended subpath deployment.
+Use `BASE_PATH=/gestalt/ npm run build` to build for the production subpath.
+Pushes to `main` run `.github/workflows/deploy-pages.yml`. In the repository
+settings, set **Pages → Build and deployment → Source** to **GitHub Actions**.
+The workflow reads the Pages base path from `actions/configure-pages`, runs
+the shell tests, builds the site, and deploys the resulting artifact.
 
-The manager defaults to `workspace-git` on Windows, Linux, and macOS, with
-command approvals disabled. The profile allows writes to the workspace, its Git
-metadata, and the system temporary directory. It grants read-only access to the
-isolated Codex, Gestalt runtime, and user skill roots, and permits network access
-and loopback listeners needed by local HTTP servers and Playwright.
+## Manager permissions
 
-Pushes to `main` deploy through `.github/workflows/deploy-pages.yml`. In the
-GitHub repository settings, set **Pages → Build and deployment → Source** to
-**GitHub Actions**. The workflow obtains the repository's actual Pages base
-path from `actions/configure-pages`, runs the shell tests, builds VitePress, and
-deploys the generated artifact.
+The manager defaults to the `workspace-git` profile on Windows, Linux, and
+macOS, with command approvals disabled. The profile allows writes to the
+workspace, its Git metadata, and the system temporary directory. The isolated
+Codex profile, Gestalt runtime, and user skill roots are read-only. Network
+access and loopback listeners are available for local HTTP servers and
+Playwright. See the
+[default access rules](cli/configuration.md#workspace-and-git-permissions).
 
-Managed Serena places clangd compilation-database caches under
+## Serena and clangd
+
+Managed Serena stores clangd compilation database caches under
 `<workspace>/.gestalt/serena/clangd/<source-name>-<path-hash>/cache/`.
-The path hash separates databases from equally named source directories.
-Workspace preparation refreshes managed copies of `compile_commands.json`
-and selects them through clangd's isolated user configuration on Linux and
-macOS; relative working directories are resolved against the original database.
-Project `.clangd` database selections and their path conditions are retained.
-This applies to managed Serena sessions and indexing commands after restarting
-them with the updated manager. Existing source-tree caches are left in place.
-Explicit `CompilationDatabase: Ancestors` fragments and manually maintained
-user-config overrides retain clangd's native lookup/cache behavior; these are
-not rewritten into a fixed build selection.
+The hash keeps databases from equally named source directories separate.
+On Linux and macOS, workspace preparation refreshes managed copies of
+`compile_commands.json` and selects them through clangd's isolated user
+configuration. Relative working directories resolve against the original
+database.
 
-Playwright MCP is an optional managed package for Codex clients. Install it
-explicitly with `gestalt playwright install`, or pin a stable release with
-`gestalt playwright install 0.0.83`. Node 20 or newer and npm are prerequisites.
-`gestalt playwright update [VERSION]` stages and validates a release before
-atomically activating it. Previous releases stay available to running sessions;
-failed or interrupted staging preserves the active release. `gestalt update`
-updates Playwright only when already installed; `gestalt update playwright`
-explicitly installs or updates it. Installation disables all dependency lifecycle
-scripts and browser download hooks, verifies registry integrity through a locked
-`npm ci`, and checks the upstream CLI and actual MCP catalog before activation.
+Restart managed Serena sessions and indexing commands with the updated
+manager to use these copies. Gestalt leaves existing source-tree caches in
+place and preserves project `.clangd` database selections and their path
+conditions. Explicit `CompilationDatabase: Ancestors` fragments and manually
+maintained user configuration retain clangd's native lookup and cache behavior.
 
-Chrome belongs to the operator: install and maintain Google Chrome or Chromium
-outside Gestalt. `gestalt playwright doctor --json` reports package, Node and
-Chrome readiness separately, without downloading, repairing or creating state.
-Supported discovery locations are `/opt/google/chrome/chrome`, the usual
-`/usr/bin/google-chrome[-stable]` and `/usr/bin/chromium[-browser]` paths on Linux,
-and Google Chrome or Chromium under `/Applications` on macOS. Use
-`--executable-path /absolute/path` on doctor to inspect another installation
-(including paths with spaces). The executable must identify itself as Chrome or
-Chromium, version 120 or newer; browser launch compatibility is also checked by
-the browser smoke gate. Missing or incompatible Chrome never triggers a download.
+## Managed Playwright
 
-Use `gestalt playwright doctor --json --launch` to test a disposable local page
-with the installed Playwright and Chrome. It reports `browserTest` as `passed`,
-`failed`, or `not-run`; the default doctor checks prerequisites without launching
-a browser. The page check uses a temporary profile, never the workspace's live
-browser profile. On Linux, long session temp paths use a held directory
-descriptor for Chrome and Playwright sockets, keeping files in their existing
-owner directory without exceeding Unix socket path limits.
+### Install and check the package
 
-`gestalt playwright version --json` is the read-only schema/contract version 1
-installation contract: package version, registry integrity, release path, locked
-dependency digest, executable digest, Node requirement and the standard tool
-catalog. Clients must use the manager launcher rather than invoking npm/npx or
-resolving `@latest` during session startup. Private package metadata lives under
-`$GESTALT_HOME/playwright` (directories 0700, metadata 0600). A concurrent installer
-fails with a bounded diagnostic; after a killed installer, verify that its
-processes have exited before removing a stale `.install-lock` directory.
+Playwright MCP is optional. It requires Node.js 20 or newer and npm.
+Run `gestalt playwright install` to install it, or specify a version with
+`gestalt playwright install 0.0.83`. The update command,
+`gestalt playwright update [VERSION]`, validates a release before activating
+it atomically. Running sessions can keep using earlier releases. A failed
+or interrupted update leaves the active release in place.
 
-The host starts a client connection through `gestalt playwright mcp --cwd
-/absolute/project` (optionally `--executable-path /absolute/chrome`). This is a
-stdio child-process entry point for the trusted host, not an agent-shell fallback.
-Profile consent and supervisor/plan activation controls belong to the client
-integration; installing this component does not enable access. Standard navigation, form,
-snapshot and screenshot tools are available, along with `browser_run_code_unsafe`
-for Playwright operations and `browser_evaluate` for page inspection. Code runs
-with the host's authority and remains subject to client tool approvals. The
-manager reads actual tool schemas from the connected package, including for
-installations whose saved catalog predates code access. It excludes browser
-installation and page-supplied WebMCP tools.
+`gestalt update` updates Playwright when it is already installed. Use
+`gestalt update playwright` to install or update it explicitly. Gestalt
+disables dependency lifecycle scripts and browser download hooks, verifies
+registry integrity through a locked `npm ci`, and checks the upstream CLI
+and MCP tool catalog before activation.
 
-Use the connected Chrome for accessibility emulation and verification. A
-repository runner expecting a missing bundled browser should select the same
-installed Chrome with `channel: 'chrome'` or its verified `executablePath`.
-Do not download or request another browser as a fallback. Media preferences can
-be set with `page.emulateMedia`; Chromium emulation can be applied through a
-Playwright CDP session. Keep that session attached while using its overrides and
-reset them after verification. OS text scaling, browser zoom and screenshot
-pixel density are different checks; report the one actually exercised.
+Install and maintain Chrome or Chromium separately. Gestalt looks for
+`/opt/google/chrome/chrome` and the usual `/usr/bin/google-chrome[-stable]`
+and `/usr/bin/chromium[-browser]` paths on Linux, and for Google Chrome or
+Chromium under `/Applications` on macOS. Use
+`gestalt playwright doctor --json --executable-path /absolute/path` to check a
+different installation. Paths with spaces are supported. The browser must
+identify itself as Chrome or Chromium 120 or newer.
 
-The launcher speaks stdio only and does not create an HTTP MCP or CDP listener.
-Chrome uses Playwright's browser pipe and retains its native Chromium sandbox.
-It accepts ordinary MCP calls without Codex-specific metadata and never launches
-a nested `codex sandbox`. The trusted host owns this MCP process and its
-filesystem authority: shell sandbox roots do not constrain host MCP access.
-Gestalt preapproves its managed servers' enabled tools at the effective Codex
-runtime boundary, including per-tool overrides, while retaining profile consent,
-tool exclusions, session permissions and `approval_policy = "never"`. Unrelated
-servers keep their own approval policy. Already-running runtimes must be recreated
-after updating the manager; see [managed browser configuration](cli/index.md#optional-managed-browser).
-Chrome's sandbox protects browser execution; it does not provide project-scoped
-filesystem permissions for MCP tools. Upstream environment overrides and Node
-injection variables are not forwarded.
+`gestalt playwright doctor --json` checks the package, Node.js, and browser
+prerequisites without changing local state. Add `--launch` to test a disposable
+local page using the installed browser and a temporary profile. The result
+reports `browserTest` as `passed`, `failed`, or `not-run`. If Chrome is missing
+or incompatible, install or update it separately. On Linux, Gestalt keeps a
+directory descriptor open for Chrome and Playwright sockets so long session
+paths fit within Unix socket limits.
 
-`gestalt playwright doctor --cwd /absolute/project --json` also returns the
-canonical workspace and its managed `state`, `userDataDir` and `lease` paths
-without creating them. State lives at
+### Connect a client
+
+`gestalt playwright version --json` reports installation metadata under
+schema version 1. It includes the package version, registry integrity,
+release path, locked dependency digest, executable digest, Node.js
+requirement, and standard tool catalog. Clients should connect through the
+manager launcher and use the installed version.
+
+The trusted host starts the stdio process with
+`gestalt playwright mcp --cwd /absolute/project`. It can pass
+`--executable-path /absolute/chrome` to select an installed browser. The client
+integration owns profile consent and supervisor or plan activation.
+Available tools include navigation, form interaction, snapshots,
+screenshots, `browser_run_code_unsafe` for Playwright operations, and
+`browser_evaluate` for page inspection. The manager reads tool schemas from
+the connected package, including when a saved catalog predates code access.
+Code runs with the host's authority and remains subject to client tool
+approvals. Browser installation and page-supplied WebMCP tools are outside
+the tool catalog.
+
+The launcher talks to MCP clients over stdio and to Chrome through its
+browser pipe. It accepts ordinary MCP calls without Codex-specific metadata.
+The trusted host starts the process directly and owns its MCP filesystem
+access. Chrome keeps its Chromium sandbox for browser execution. At the
+Codex runtime boundary, Gestalt preapproves enabled tools from its managed
+servers, including per-tool overrides, while respecting profile consent,
+tool exclusions, session permissions, and `approval_policy = "never"`.
+Other servers keep their own approval policies. Gestalt filters upstream
+environment overrides and Node injection variables. Recreate running
+runtimes after a manager update. See
+[managed browser configuration](cli/index.md#optional-managed-browser).
+
+For accessibility verification, use the connected Chrome. If a repository
+runner expects a bundled browser, select the same installed Chrome with
+`channel: 'chrome'` or its verified `executablePath`. Use `page.emulateMedia`
+for media preferences and an attached Chrome DevTools Protocol session for
+Chromium emulation. Keep that session attached while the overrides are active
+and reset them after the check. Report whether you checked OS text scaling,
+browser zoom, or screenshot pixel density.
+
+### Workspace state and ownership
+
+`gestalt playwright doctor --cwd /absolute/project --json` reports the
+canonical workspace and its `state`, `userDataDir`, and `lease` paths without
+creating them. State lives under
 `$GESTALT_HOME/playwright/workspaces/<sha256-of-canonical-workspace-path>/`.
-The host process needs write access to that state path and read/execute access
-to the managed release and Chrome. This launcher does not alter host permissions.
-Different project paths have
-separate cookies, including projects with identical basenames. Workspace
-aliases resolve to one identity. The personal Chrome profile is never used.
+The host needs write access to that workspace state and read/execute access
+to the managed release and Chrome. Workspace aliases share a profile.
+Different canonical workspaces keep separate cookies, even when their
+directory names match. Each managed connection uses its workspace profile.
 
-A private atomic lease admits one browser owner per workspace. Contention
-returns a bounded browser-busy error and leaves the existing session running.
-A lifetime-pipe supervisor reaps the owned process group on EOF, signals or
-proxy crashes. Updates and shutdown retain Chrome state. Stale leases are
-recovered only after both the recorded owner and its process group are gone;
-partial/unknown ownership remains busy. Live Chromium locks are never removed.
-After an exceptional runtime crash, investigate a persistent busy record before
-manually removing it. Browser stderr is not relayed, so paths and
-credentials do not appear in launcher diagnostics.
+Private package metadata lives under `$GESTALT_HOME/playwright` with
+directory mode 0700 and file mode 0600. A concurrent installer returns a
+bounded error. If an installer was killed, verify its processes have exited
+before removing a stale `.install-lock` directory.
 
-Run `npm run test:playwright:real` in an authorized integration environment with
-`GESTALT_PLAYWRIGHT_REAL_HOME` pointing to an explicitly prepared managed test
-installation and `GESTALT_PLAYWRIGHT_REAL_CHROME` pointing to externally
-installed Chrome. This separate integration gate never installs prerequisites.
-It checks actual stdio tools, localhost forms and screenshots, persistent cookies,
-workspace isolation and unchanged Chrome executable bytes. Unit suites use a
-fixture MCP server and do not establish real browser behavior. The real gate
-retains Chrome's sandbox; it never disables sandboxing or installs prerequisites.
+One browser owner holds a private atomic lease. If the lease is busy,
+Gestalt returns a bounded error and leaves the existing session running. A
+lifetime pipe lets the supervisor reap the owned process group on EOF,
+signals, or proxy crashes. Updates and shutdown preserve Chrome state.
+Gestalt recovers a stale lease once the recorded owner and its process group
+are gone. Incomplete ownership evidence keeps the lease busy. Investigate a
+persistent busy record after a crash before removing it manually. The launcher
+keeps live Chromium locks in place and omits browser stderr from its diagnostics.
 
-The [CLI browser integration](cli/index.md#optional-managed-browser) uses native
-named-profile consent and root-supervisor requests. Enabling a profile alone
-never launches Chrome. `npm run test:playwright:cli` exercises the actual pinned
-native terminal, profile precedence, lifecycle, resume/fork, child authority and
-bounded failure fallback. Its terminal fixture requires Linux `script`/`stty`.
-Ordinary persisted threads without managed controls remain browser-unavailable;
-native resume/fork cannot attach a new dynamic tool. Compatible managed sessions
-retain their controls, with private schema/workspace records under
-`$GESTALT_HOME/playwright/cli-sessions` (0700 directory, 0600 files). These records
-contain no cookies or credentials and do not authorize access without profile
-consent. See the CLI reference for the fresh-session fallback.
-`npm run test:playwright:cli:plan` additionally requires
-`GESTALT_PLAYWRIGHT_AGENTS_CORE` pointing to the matching accepted source Git
-checkout's `org-plan-core.mjs` and its relative modules; it consumes that dependency
-read-only and records its revision/hash.
+### Run the browser tests
 
-Run `npm run test:playwright:cli:real` with the same prepared package/Chrome
-environment variables as the launcher real gate. It navigates a local page,
-fills a form and takes a screenshot through the actual CLI controller, checks
-workspace contention and teardown, and verifies unavailable Chrome preserves
-chat. Set `GESTALT_PLAYWRIGHT_CLI_ARTIFACTS` to an authorized evidence directory
-to retain the fixture screenshot. It never installs or updates prerequisites.
+Run `npm run test:playwright:real` in an authorized integration environment.
+Set `GESTALT_PLAYWRIGHT_REAL_HOME` to a prepared managed test installation
+and `GESTALT_PLAYWRIGHT_REAL_CHROME` to an externally installed Chrome.
+The suite uses actual stdio tools, localhost forms, and screenshots to check
+cookie persistence, workspace isolation, and unchanged Chrome executable
+bytes. It retains Chrome's sandbox and uses the prepared prerequisites.
+Unit tests exercise a fixture MCP server.
+
+The [CLI browser integration](cli/index.md#optional-managed-browser) uses
+native named-profile consent and root-supervisor requests. Chrome starts in
+response to an approved request.
+`npm run test:playwright:cli` uses the pinned native terminal to exercise
+profile precedence, lifecycle, resume and fork behavior, child authority,
+and bounded failure fallback. Its fixture requires `script` and `stty`
+on Linux. Ordinary persisted threads need a fresh session to gain browser
+access. Compatible managed sessions retain their controls in private
+schema and workspace records under `$GESTALT_HOME/playwright/cli-sessions`
+with directory mode 0700 and file mode 0600. The records store control
+metadata. Access still requires profile consent. See the CLI reference for
+the fresh-session fallback.
+
+For `npm run test:playwright:cli:plan`, also point
+`GESTALT_PLAYWRIGHT_AGENTS_CORE` to `org-plan-core.mjs` and its relative
+modules in the matching accepted Gestalt Agents source checkout. The test
+reads the dependency and records its revision and hash.
+
+`npm run test:playwright:cli:real` uses the same prepared package and Chrome
+as the launcher test. It navigates to a local page, fills a form, and takes
+a screenshot through the CLI controller. It also checks workspace
+contention and teardown and verifies that denying Chrome access preserves
+chat. Set `GESTALT_PLAYWRIGHT_CLI_ARTIFACTS` to an authorized directory to
+keep the fixture screenshot.
+
+## License
+
+Copyright (C) 2026-2027 Dyne.org foundation
+
+Designed and maintained by Denis Roio <jaromil@dyne.org>
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.

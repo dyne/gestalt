@@ -54,6 +54,7 @@ if (process.env.GESTALT_NATIVE_SETUP_EVIDENCE) {
   await copyFile(ownershipHelper, path.join(process.env.GESTALT_NATIVE_SETUP_EVIDENCE, path.basename(ownershipHelper)));
 }
 const custom = '# keep custom model\nmodel="fixture-custom"\n[mcp_servers.custom]\ncommand="custom"\ndefault_tools_approval_mode="prompt"\n';
+const fixtureReleaseRef = 'aaaaaaaabbbbbbbbccccccccddddddddeeeeeeee';
 // Native Windows ACL setup measured 117–138s even on an early failed attempt;
 // readiness remains an observed phase, never a deadline-based success condition.
 const phaseBudgetMs = process.platform === 'win32' ? 300_000 : 60_000;
@@ -123,7 +124,7 @@ if(process.env.FIXTURE_MOBILE_FAIL==='1')process.exit(41);
 if(index>=0){const prefix=args[index+1],bin=path.join(prefix,'node_modules/.bin');fs.mkdirSync(bin,{recursive:true,mode:0o700});fs.mkdirSync(path.join(prefix,'node_modules/gestalt-mobile'),{recursive:true,mode:0o700});fs.writeFileSync(path.join(prefix,'node_modules/gestalt-mobile/package.json'),JSON.stringify({name:'gestalt-mobile',version:'0.0.1'}));fs.writeFileSync(path.join(bin,'gestalt-mobile'),'#!/usr/bin/env node\\n',{mode:0o755});}`);
   if (freshMarketplace) await command(bin, 'git', `import fs from 'node:fs';import path from 'node:path';
 const args=process.argv.slice(2);
-if(args[0]==='ls-remote')console.log((process.env.FIXTURE_RELEASE_REF || 'aaaaaaaabbbbbbbbccccccccddddddddeeeeeeee') + '\\trefs/tags/v2.9.0');
+if(args[0]==='ls-remote')console.log((process.env.FIXTURE_RELEASE_REF || '${fixtureReleaseRef}') + '\\trefs/tags/v2.9.0');
 else if(args[0]==='--git-dir')console.log(fs.readFileSync(path.join(args[1],'fixture-revision'),'utf8'));
 else process.exit(1);`);
   await command(bin, 'codex', `import fs from 'node:fs';import path from 'node:path';
@@ -228,9 +229,7 @@ for (const orphaned of [false, true]) test(`first update registers an unconfigur
   const result = await f.run(['agents', 'update'], environment);
   assert.equal(result.status, 0, result.stderr);
   const marketplaceCalls = (await f.events()).filter(event => event[0] === 'codex' && event[2] === 'marketplace');
-  const { acceptedCommit } = JSON.parse(await readFile(new URL('./fixtures/native-runtime/agents-source.json', import.meta.url)));
-  const source = process.platform === 'win32' ? `dyne/gestalt-agents@${acceptedCommit}` : 'dyne/gestalt-agents@aaaaaaaabbbbbbbbccccccccddddddddeeeeeeee';
-  assert.deepEqual(marketplaceCalls, [['codex', 'plugin', 'marketplace', 'add', source],
+  assert.deepEqual(marketplaceCalls, [['codex', 'plugin', 'marketplace', 'add', `dyne/gestalt-agents@${fixtureReleaseRef}`],
     ['codex', 'plugin', 'marketplace', 'upgrade', 'dyne-gestalt-agents']]);
   assert.ok((await f.events()).some(event => event[0] === 'setup'));
   assert.equal(await exists(stale), false);

@@ -223,7 +223,7 @@ async function copyAcceptedAgents(destination, evidenceDirectory) {
     await writeFile(target, bytes, { flag: 'wx', mode: mode === '100755' ? 0o755 : 0o644 });
     files.push({ relative, mode, sha256: digest(bytes) });
   }
-  assert.equal(files.length, 755);
+  assert.equal(files.length, acceptedAgents.acceptedFileCount);
   assert.ok(files.some(file => file.relative === 'gestalt-setup.sh'));
   await writeFile(path.join(evidenceDirectory, 'agents-inventory.json'), JSON.stringify({ checkout, head, tree, files }, null, 2));
   return { checkout, head, tree, files };

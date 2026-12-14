@@ -186,7 +186,9 @@ async function trustInstalledFixtureHooks(t, f, codex, agents, workspace) {
   const { reconcileCodexHooks, reconcileCodexToml } = await import(pathToFileURL(path.join(agents, 'plugins/context-mode/scripts/configure-codex.mjs')));
   const expected = JSON.parse(reconcileCodexHooks('', launcher)); assert.deepEqual(JSON.parse(await readFile(hooksFile, 'utf8')), expected);
   const marketplace = JSON.parse(await readFile(path.join(agents, '.agents/plugins/marketplace.json'), 'utf8')).name;
-  const installed = path.join(f.root, 'Codex/plugins/cache', marketplace, 'context-mode/2.26.0/hooks/runtime-hook.mjs');
+  const { version } = JSON.parse(await readFile(path.join(agents, 'plugins/context-mode/.codex-plugin/plugin.json'), 'utf8'));
+  assert.match(version, /^\d+\.\d+\.\d+$/);
+  const installed = path.join(f.root, 'Codex/plugins/cache', marketplace, 'context-mode', version, 'hooks/runtime-hook.mjs');
   assert.deepEqual(await readFile(installed), await readFile(path.join(agents, 'plugins/context-mode/hooks/runtime-hook.mjs')));
   assert.equal(await readFile(launcher, 'utf8'), `#!/usr/bin/env node\nimport { pathToFileURL } from "node:url";\n\nprocess.env.GESTALT_HOME ||= ${JSON.stringify(path.join(f.root, 'Gestalt'))};\nprocess.env.CONTEXT_MODE_PLATFORM = "codex";\nawait import(pathToFileURL(${JSON.stringify(installed)}).href);\n`);
   const entries = Object.entries(expected.hooks).flatMap(([event, groups]) => groups.flatMap(group => group.hooks.map(hook =>

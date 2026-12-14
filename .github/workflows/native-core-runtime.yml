@@ -23,7 +23,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           repository: dyne/gestalt-agents
-          ref: 3ace4218f3aba2daa60f5366e9c4a96ee231f9c1
+          ref: df88424a31d58f3d377f47141020b596fa558f15
           path: .native-dependencies/agents
           persist-credentials: false
       - uses: actions/setup-node@v6
@@ -67,7 +67,7 @@ jobs:
           GIT_CONFIG_VALUE_0: 'false'
         with:
           repository: dyne/gestalt-agents
-          ref: 3ace4218f3aba2daa60f5366e9c4a96ee231f9c1
+          ref: df88424a31d58f3d377f47141020b596fa558f15
           path: .native-dependencies/agents
           persist-credentials: false
       - uses: actions/setup-node@v6

@@ -8,6 +8,7 @@ import { approvalConfiguration, permissionConfiguration } from '../src/cli/setup
 import { windowsToolchainReadRoots } from '../src/cli/setup/agents.ts';
 import { createSetupHandlers, parseSetupOptions, parseUpdateOptions, runInstall, runUpdate } from '../src/cli/setup/commands.ts';
 import { SetupContext } from '../src/cli/setup/context.ts';
+import { maintainCodex } from '../src/cli/setup/codex.ts';
 import { mobileHostSupport } from '../src/cli/setup/mobile.ts';
 import { retiredRestartArguments } from '../src/cli/setup/restart.ts';
 import { captureCopyTree, compareCopyTrees } from '../scripts/native-copy-provenance.mjs';
@@ -422,6 +423,48 @@ async function selectionPolicyFixture(t, present) {
     component: async (_context, component) => { calls.push(component); throw Error('Deferred component operation must never run'); } };
   return { root, paths, context, operations, streams, calls, output: () => Buffer.concat(logs).toString() };
 }
+test('updating all includes Codex before reconciling Agents and a named update runs Codex alone', async t => {
+  const f = await selectionPolicyFixture(t, false);
+  f.operations.codex = async (_context, required) => { f.calls.push(`codex:${required}`); };
+  await runUpdate(f.context, parseUpdateOptions([]), ['update'], false, f.operations, 'win32');
+  assert.deepEqual(f.calls, ['manager', 'codex:false', 'homes', 'skills:update', 'agents:upgrade:false']);
+  f.calls.length = 0;
+  await runUpdate(f.context, parseUpdateOptions(['codex']), ['update', 'codex'], false, f.operations, 'win32');
+  assert.deepEqual(f.calls, ['codex:true']);
+});
+
+test("Codex update uses the launcher's own updater and guards unsupported and npm exec installations", async t => {
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), 'gestalt update codex ')));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const paths = { userHome: root, codexHome: path.join(root, 'Codex'), gestaltHome: path.join(root, 'Gestalt') };
+  const preferred = path.join(paths.gestaltHome, 'bin');
+  const cached = path.join(root, '_npx', 'lease', 'bin');
+  const name = process.platform === 'win32' ? 'codex.exe' : 'codex';
+  for (const directory of [preferred, cached]) {
+    await mkdir(directory, { recursive: true });
+    await writeFile(path.join(directory, name), '', { mode: 0o700 });
+  }
+  const calls = [], logs = [], environment = { PATH: cached, CODEX_MANAGED_BY_NPM: '1' };
+  let supportsUpdate = true;
+  const context = { paths, environment, invocation: { cwd: root }, log: async message => logs.push(message),
+    check() {}, listen: () => () => {}, run: async (target, argv, options) => {
+      calls.push({ target, argv, environment: options.environment, cwd: options.cwd });
+      return supportsUpdate ? 'Commands:\n  update  Update Codex\n' : 'Commands:\n  exec  Run Codex\n';
+    } };
+  await maintainCodex(context, 'update');
+  assert.deepEqual(calls.map(call => call.argv), [['--help'], ['update'], ['--version']]);
+  assert.ok(calls.every(call => call.target === path.join(preferred, name) &&
+    call.environment.CODEX_HOME === paths.codexHome && call.environment.CODEX_MANAGED_BY_NPM === undefined));
+  calls.length = 0;
+  supportsUpdate = false;
+  await maintainCodex(context, 'update', false);
+  assert.deepEqual(calls.map(call => call.argv), [['--help']]);
+  assert.match(logs.at(-1), /does not advertise 'codex update'/);
+  await rm(path.join(preferred, name));
+  calls.length = 0;
+  await assert.rejects(maintainCodex(context, 'update'), /npm exec cache/);
+  assert.deepEqual(calls, []);
+});
 for (const present of [false, true]) test(`native setup policy Windows all omits deferred operations with retained components=${present}`, async t => {
   assert.equal(mobileHostSupport('win32').supported, false);
   const f = await selectionPolicyFixture(t, present);

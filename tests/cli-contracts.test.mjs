@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
@@ -17,7 +17,28 @@ test('migration inventory covers the current dispatcher, aliases and update sele
   assert.deepEqual(dispatched.sort(), [...commandNames, ...internalCommandNames.filter(name => name !== '__updated-manager'),
     ...Object.keys(commandAliases), ...retiredCommandNames].sort());
   assert.match(main, /\[\[ \$\{1:-\} == __updated-manager \]\]/);
-  assert.deepEqual(updateComponents, ['all', 'gestalt', 'mobile', 'serena', 'playwright']);
+  assert.deepEqual(updateComponents, ['all', 'gestalt', 'mobile', 'serena', 'playwright', 'codex']);
+});
+
+test('Unix Codex commands use the session launcher and delegate only advertised updates', { skip: process.platform === 'win32' }, async t => {
+  const fixture = await mkdtemp(join(tmpdir(), 'codex component '));
+  t.after(() => rm(fixture, { recursive: true, force: true }));
+  const gestalt = join(fixture, 'gestalt'), codex = join(fixture, 'codex');
+  await mkdir(join(gestalt, 'bin'), { recursive: true }); await mkdir(codex);
+  const launcher = join(gestalt, 'bin', 'codex');
+  await writeFile(launcher, `#!/usr/bin/env bash
+case "$1" in
+  --help) printf 'Commands:\\n  update  Update Codex\\n' ;;
+  --version) printf 'codex-cli fixture\\n' ;;
+  update) printf 'delegated to selected Codex\\n' ;;
+esac
+`, { mode: 0o700 });
+  const result = spawnSync('bash', [join(root, 'public/gestalt'), 'update', 'codex'], {
+    env: { ...process.env, GESTALT_HOME: gestalt, CODEX_HOME: codex }, encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(result.stderr.includes(launcher));
+  assert.match(result.stdout, /^delegated to selected Codex\ncodex-cli fixture\n$/);
 });
 
 test('real standalone and npm wrappers preserve read-only help/version/error contracts', async t => {

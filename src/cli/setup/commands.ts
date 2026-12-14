@@ -11,6 +11,7 @@ import { scratchEnvironment } from './scratch-context.mjs';
 import { manageSkills } from '../runtime/skills-owner.mjs';
 import { DiagnosticContext, doctor, version } from '../runtime/diagnostics.ts';
 import { installWindowsSerena } from '../runtime/serena/windows-install.ts';
+import { codexHelp, maintainCodex } from './codex.ts';
 
 export type UpdateComponent = typeof updateComponents[number];
 export interface UpdateOptions { readonly component: UpdateComponent; readonly extra: boolean; readonly help: boolean }
@@ -23,7 +24,7 @@ export function parseUpdateOptions(argv: readonly string[]): UpdateOptions {
     if (token === '--extra-skills') { extra = true; continue; }
     if (token === '--help' || token === '-h') return { component: component as UpdateComponent, extra, help: true };
     if (token === '--component') {
-      if (!argv[index + 1]) throw new Error('--component requires all, gestalt, mobile, serena, or playwright');
+      if (!argv[index + 1]) throw new Error('--component requires all, gestalt, mobile, serena, playwright, or codex');
       if (selected) throw new Error('select only one update component');
       component = argv[++index]!; selected = true;
     } else if (updateComponents.some(name => name === token)) {
@@ -32,7 +33,7 @@ export function parseUpdateOptions(argv: readonly string[]): UpdateOptions {
     } else throw new Error(`unknown update option or component: ${token} (run 'gestalt update --help')`);
   }
   if (component === 'xerj') throw new Error(retirement);
-  if (!updateComponents.some(name => name === component)) throw new Error(`unknown update component: ${component} (choose all, gestalt, mobile, serena, or playwright)`);
+  if (!updateComponents.some(name => name === component)) throw new Error(`unknown update component: ${component} (choose all, gestalt, mobile, serena, playwright, or codex)`);
   if (extra && !['all', 'gestalt'].includes(component)) throw new Error('--extra-skills requires the all or gestalt update component');
   return { component: component as UpdateComponent, extra, help: false };
 }
@@ -51,6 +52,7 @@ export interface SetupOperations {
   mobile(context: SetupContext): Promise<unknown>;
   manager(context: SetupContext, argv: readonly string[], resumed: boolean): Promise<boolean>;
   component(context: SetupContext, component: 'serena' | 'playwright'): Promise<void>;
+  codex?(context: SetupContext, required: boolean): Promise<void>;
   diagnostics?(context: SetupContext): Promise<void>;
 }
 const defaults: SetupOperations = {
@@ -70,6 +72,7 @@ const defaults: SetupOperations = {
     finally { unlisten(); }
   },
   diagnostics: runUpdateDiagnostics,
+  codex: (context, required) => maintainCodex(context, 'update', required),
 };
 
 /** Report readiness after update while keeping probes in the setup command owner. */
@@ -130,6 +133,11 @@ export async function runInstall(context: SetupContext, extra: boolean, operatio
 export async function runUpdate(context: SetupContext, options: UpdateOptions, originalArgv: readonly string[],
   resumed: boolean, operations: SetupOperations = defaults, platform: NodeJS.Platform = process.platform): Promise<boolean> {
   if (options.component !== 'serena') requireSelection(options.component, platform);
+  if (options.component === 'codex') {
+    await operations.codex?.(context, true);
+    context.check();
+    return false;
+  }
   if (options.component === 'mobile') {
     await operations.mobile(context);
     await context.log('update complete (mobile)');
@@ -138,6 +146,7 @@ export async function runUpdate(context: SetupContext, options: UpdateOptions, o
   }
   if (options.component === 'all' || options.component === 'gestalt') {
     if (await operations.manager(context, originalArgv, resumed)) return true;
+    if (options.component === 'all') await operations.codex?.(context, false);
     await context.prepareHomes();
     // Retire only proven managed configuration; user data and binaries survive.
     for (const notice of retireManagedConfiguration(context.paths.codexHome, context.paths.gestaltHome, context.paths.manager))
@@ -210,6 +219,16 @@ export function createSetupHandlers(metadata: CliMetadata, operations: SetupOper
     }
   };
   return {
+    codex: wrap('codex', async (context, argv) => {
+      if (!argv.length || (argv.length === 1 && ['help', '-h', '--help'].includes(argv[0]!))) {
+        await context.streams.stdout(Buffer.from(codexHelp)); return 0;
+      }
+      const [action] = argv;
+      if (argv.length !== 1 || (action !== 'version' && action !== 'doctor' && action !== 'update'))
+        throw new Error(codexHelp.trim());
+      await maintainCodex(context, action);
+      return 0;
+    }),
     agents: wrap('agents', async (context, argv) => {
       if (!argv.length || (argv.length === 1 && ['help', '-h', '--help'].includes(argv[0]!))) {
         await context.streams.stdout(Buffer.from('Usage: gestalt agents install|update\nInstall or reconcile Gestalt Agents and their context-mode runtime.\n')); return 0;

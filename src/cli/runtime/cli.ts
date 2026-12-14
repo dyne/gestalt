@@ -1,4 +1,3 @@
-import path from 'node:path';
 import { setupPaths } from '../setup/context.ts';
 import type { CommandHandler, OwnedProcessPort } from '../contracts.ts';
 import { cliScratch } from './scratch.ts';
@@ -6,6 +5,7 @@ import { scratchReleaseReady, scratchContext, scratchEnvironment } from './scrat
 import { DiagnosticContext, verifyContextRuntime } from './diagnostics.ts';
 import { resultStatus, RuntimeCommands } from './commands.ts';
 import { launchCapabilities } from './capabilities.mjs';
+import { codexLaunchEnvironment } from './codex-environment.ts';
 
 const administrative = ['-h', '--help', '-V', '--version', 'help', 'login', 'logout', 'plugin', 'mcp', 'doctor', 'features', 'completion'];
 const sessionCommands = ['agents', 'exec', 'e', 'review', 'resume', 'fork', 'app-server', 'sandbox'];
@@ -20,15 +20,8 @@ export function cliHandler(owned = false, port?: OwnedProcessPort, useHostConsol
       const commandHelp = argv.length === 2 && sessionCommands.includes(command) && ['-h', '--help'].includes(argv[1]!);
       const admin = administrative.includes(command) || commandHelp;
       const paths = await setupPaths(invocation.environment);
-      const inherited = { ...invocation.environment };
-      const pathKeys = Object.keys(inherited).filter(key => process.platform === 'win32' ? key.toUpperCase() === 'PATH' : key === 'PATH');
-      if (pathKeys.length > 1) throw new Error('Ambiguous case aliases for PATH');
-      const operatorPath = pathKeys[0] ? inherited[pathKeys[0]] : undefined;
-      for (const key of pathKeys) delete inherited[key];
-      let selected = { ...invocation, argv, environment: scratchEnvironment({ ...inherited, CODEX_HOME: paths.codexHome,
-        GESTALT_HOME: paths.gestaltHome, GESTALT_MANAGER_BIN: paths.manager,
-        PATH: [...(process.platform === 'win32' && invocation.environment.SystemRoot ? [path.join(invocation.environment.SystemRoot, 'System32/WindowsPowerShell/v1.0')] : []),
-          path.join(paths.gestaltHome, 'bin'), path.join(paths.codexHome, 'bin'), operatorPath].filter(Boolean).join(path.delimiter),
+      let selected = { ...invocation, argv, environment: scratchEnvironment({ ...codexLaunchEnvironment(invocation.environment, paths),
+        GESTALT_MANAGER_BIN: paths.manager,
         GESTALT_STARTUP_DIAGNOSTICS_DONE: '1' }) };
       if (!owned && !admin) {
         const scratch = cliScratch(selected); selected = scratch.invocation; primary = scratch.ownership;
@@ -42,6 +35,7 @@ export function cliHandler(owned = false, port?: OwnedProcessPort, useHostConsol
         if (required.commands.interrupted) return required.commands.interrupted;
       } finally { await required.commands.stop(); unlistenDiagnostic(); }
       await streams.stderr(Buffer.from(`gestalt: starting Codex with CODEX_HOME=${paths.codexHome}\n`));
+      await streams.stderr(Buffer.from(`gestalt: Codex launcher ${codex}\n`));
       if (admin) {
         prepared = true;
         let status;

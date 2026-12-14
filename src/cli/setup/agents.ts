@@ -15,9 +15,6 @@ import type { NativePrivateStorage } from '../platform/storage.ts';
 
 type Plugin = { name?: string; version?: string; installed?: boolean; enabled?: boolean };
 const setupCapabilities = ['async-owned-commands-v1', 'host-filesystem-v1', 'shared-context-v1'] as const;
-// Agents main does not yet ship the native setup API. Use the release-tested
-// revision for new default Windows registrations until that API reaches main.
-const windowsAgentsRevision = '3ace4218f3aba2daa60f5366e9c4a96ee231f9c1';
 
 function unavailableToolDirectory(error: unknown): boolean {
   return ['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM'].includes((error as NodeJS.ErrnoException).code ?? '');
@@ -176,7 +173,6 @@ export async function setupAgents(context: SetupContext, mode: 'install' | 'upgr
     const gitDir = path.join(cache, '.git');
     const git = (args: string[]) => context.run('git', args, { capture: true, timeoutMs: 60_000 });
     const provenanceFile = path.join(codexHome, '.gestalt-setup-provenance.json');
-    const windowsRevision = process.platform === 'win32' && !context.environment.GESTALT_MARKETPLACE ? windowsAgentsRevision : undefined;
     const pin = override ? null : await planAgentsPin({
       marketplace, marketplaceName, config: text, mode, git,
       readProvenance: async () => {
@@ -184,7 +180,6 @@ export async function setupAgents(context: SetupContext, mode: 'install' | 'upgr
         return previous?.bytes.toString('utf8');
       },
       installedGitDir: (await optionalStat(gitDir))?.isDirectory() ? gitDir : undefined,
-      windowsRevision,
     });
     if (pin?.changing && !pin.fresh) {
       if (await optionalStat(cache)) {
@@ -207,7 +202,7 @@ export async function setupAgents(context: SetupContext, mode: 'install' | 'upgr
       await context.log(`upgrade marketplace ${marketplaceName} in ${codexHome}`);
       await context.run('codex', ['plugin', 'marketplace', 'upgrade', marketplaceName]);
     } else {
-      const revision = pin?.ref ?? windowsRevision;
+      const revision = pin?.ref;
       const source = revision ? `${marketplace}@${revision}` : marketplace;
       const backup = path.join(stage, 'previous-marketplace');
       if (await moveMarketplaceCache(cache, backup)) savedCache = backup;

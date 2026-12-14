@@ -14,7 +14,7 @@ function environmentValue(environment: Environment, name: string): string | unde
 }
 
 export class NativeExecutables implements ExecutablePort {
-  async resolve(name: string, environment: Environment): Promise<string | null> {
+  async resolve(name: string, environment: Environment, { canonical = true } = {}): Promise<string | null> {
     if (!name || name.includes('\0')) throw new Error('Invalid executable name');
     const explicit = /[\\/]/.test(name) || path.isAbsolute(name);
     if (explicit && !path.isAbsolute(name)) throw new Error('Explicit executable path must be absolute');
@@ -27,7 +27,7 @@ export class NativeExecutables implements ExecutablePort {
       try {
         if (!(await stat(candidate)).isFile()) continue;
         await access(candidate, process.platform === 'win32' ? constants.F_OK : constants.X_OK);
-        return await realpath(candidate);
+        return canonical ? await realpath(candidate) : candidate;
       } catch (error) {
         if (!['ENOENT', 'ENOTDIR', 'EACCES'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
       }

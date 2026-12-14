@@ -843,6 +843,8 @@ Manage Gestalt Agents and Gestalt Mobile in isolated, user-owned directories.
 Commands:
   install                  Install or reconcile Agents, optional skills, and Mobile.
   agents install, update    Install or reconcile Agents and context-mode only.
+  codex version, doctor, update
+                            Inspect or update the Codex launcher used by Gestalt.
   update [COMPONENT]
                             Update all installed managed components (default).
   update-restart [COMPONENT]
@@ -883,15 +885,16 @@ Commands:
   help                      Show this help.
 
 Update components (also accepted as --component COMPONENT):
-  all                       Gestalt core plus installed Serena and Playwright (default).
+  all                       Gestalt core, Codex, and installed Serena and Playwright (default).
   gestalt                   Manager, Agents, Mobile, and context-mode runtime.
+  codex                     Update the selected Codex through its own updater.
   mobile                    Gestalt Mobile package only.
   serena                    Latest stable Serena and its private uv/Python tooling.
   playwright                Stable Playwright MCP package; Chrome is externally maintained.
 
 Optional components absent from this installation are skipped by 'all'.
 Selecting serena or playwright explicitly installs or updates that component only.
-Node, npm, Codex, and system language servers are externally maintained.
+Node, npm, and system language servers are externally maintained.
 
 Environment:
   CODEX_HOME                 Isolated Codex home (default: ~/.codex-gestalt).
@@ -4529,6 +4532,10 @@ command_install() {
 command_update() {
   parse_update_options "$@"
   case $update_component in
+    codex)
+      command_codex update
+      return
+      ;;
     mobile)
       install_mobile
       log 'update complete (mobile)'
@@ -4536,6 +4543,7 @@ command_update() {
       ;;
     all | gestalt)
       update_manager
+      if [[ $update_component == all ]]; then codex_component update optional; fi
       prepare_agents_homes
       retire_managed_xerj
       command_skills update
@@ -4583,13 +4591,13 @@ parse_update_options() {
       --extra-skills) include_extra_skills=true ;;
       -h | --help) usage; exit 0 ;;
       --component)
-        (($# >= 2)) || die '--component requires all, gestalt, mobile, serena, or playwright'
+        (($# >= 2)) || die '--component requires all, gestalt, mobile, serena, playwright, or codex'
         [[ $component_selected == false ]] || die 'select only one update component'
         update_component=$2
         component_selected=true
         shift
         ;;
-      all | gestalt | mobile | serena | playwright)
+      all | gestalt | mobile | serena | playwright | codex)
         [[ $component_selected == false ]] || die 'select only one update component'
         update_component=$1
         component_selected=true
@@ -4600,8 +4608,8 @@ parse_update_options() {
   done
   case $update_component in
     xerj) die 'Xerj has been retired; run gestalt update to migrate managed configuration. User data is retained.' ;;
-    all | gestalt | mobile | serena | playwright) ;;
-    *) die "unknown update component: $update_component (choose all, gestalt, mobile, serena, or playwright)" ;;
+    all | gestalt | mobile | serena | playwright | codex) ;;
+    *) die "unknown update component: $update_component (choose all, gestalt, mobile, serena, playwright, or codex)" ;;
   esac
   [[ $include_extra_skills == false || $update_component == all || $update_component == gestalt ]] ||
     die '--extra-skills requires the all or gestalt update component'
@@ -4885,21 +4893,21 @@ var gestaltProfileToml=(()=>{var S=Object.defineProperty;var J=Object.getOwnProp
 `,i===r&&(s+=" ".repeat(t+n+2),s+=`^
 `))}return s}var u=class e extends Error{line;column;codeblock;constructor(r,n){let[l,s]=ee(n.toml,n.ptr),t=re(n.toml,l,s);super(`Invalid TOML document: ${r}
 
-${t}`,n),this.line=l,this.column=s,this.codeblock=t}static x(r,n,l){throw new e(r,{toml:n.s,ptr:l??n.p})}};function E(e){let r=e.p,n=e.s.charCodeAt(e.p++),l=n,s=n===39,t=n===e.s.charCodeAt(e.p)&&n===e.s.charCodeAt(e.p+1);t&&((n=e.s.charCodeAt(e.p+=2))===10?e.p++:n===13&&e.s.charCodeAt(e.p+1)===10&&(e.p+=2));let i="",a=e.p,o=0;for(;e.p<e.s.length;e.p++)if(n=e.s.charCodeAt(e.p),t&&(n===10||n===13&&e.s.charCodeAt(e.p+1)===10))o=o&&3;else if(n<32&&n!==9||n===127)u.x("control characters are not allowed in strings",e);else if((!o||o===3)&&n===l&&(!t||e.s.charCodeAt(e.p+1)===l&&e.s.charCodeAt(e.p+2)===l)){if(t&&(e.s.charCodeAt(e.p+3)===l&&e.p++,e.s.charCodeAt(e.p+3)===l&&e.p++),!o){let f=e.s.slice(a,e.p);i=i?i+f:f}return e.p+=t?3:1,i}else if(!o)!s&&n===92&&(i+=e.s.slice(a,a=e.p),o=1);else if(o===1)if(n===120||n===117||n===85){let f=e.p++-1,p=0,d=n===120?2:n===117?4:8;for(let m=0;m<d;m++,e.p++){let h=e.s.charCodeAt(e.p),A=h>=48&&h<=57?h-48:h>=65&&h<=70?h-65+10:h>=97&&h<=102?h-97+10:-1;A<0&&u.x("invalid non-hex character in unicode escape",e),p=p<<4|A}(p<0||p>1114111||p>=55296&&p<=57343)&&u.x("invalid unicode escape",e,f),i+=String.fromCodePoint(p),a=e.p--,o=0}else t&&(n===32||n===9)?o=2:(n===98?i+="\b":n===116?i+="	":n===110?i+=`
-`:n===102?i+="\f":n===114?i+="\r":n===101?i+="\x1B":n===34?i+='"':n===92?i+="\\":u.x("unrecognised escape sequence",e),a=e.p+1,o=0);else n!==32&&n!==9&&(o===2&&u.x("invalid escape: only line-ending whitespace may be escaped",e,a),o=!s&&n===92?1:0,a=e.p);u.x("unfinished string",e,r)}var ne=/^(\d{4}-\d{2}-\d{2})?[Tt ]?(?:(\d{2}):\d{2}(?::\d{2}(?:\.\d+)?)?)?(Z|z|[-+]\d{2}:\d{2})?$/i,b=class e extends Date{#r=!1;#n=!1;#e=null;constructor(r,n,l){let s=!0,t=!0,i="Z",a;if(typeof r=="string")if(n)e:{if(n<3){if(+r.slice(11,13)>23){r="";break e}n===2?(i=null,r+="Z"):(a=r.charCodeAt(r.length-1))!==90&&a!==122&&(i=r.slice(r.length-6)),l&&(r=r.slice(0,10)+"T"+r.slice(11))}else n===4&&(r=+r.slice(0,2)>23?"":`0000-01-01T${r}Z`);s=n!==4,t=n!==3}else{let o=r.match(ne);o?(o[1]||(s=!1,r=`0000-01-01T${r}`),t=!!o[2],t&&r[10]===" "&&(r=r.replace(" ","T")),o[2]&&+o[2]>23?r="":(i=o[3]||null,!i&&t&&(r+="Z"))):r=""}super(r),isNaN(this.getTime())||(this.#r=s,this.#n=t,this.#e=i)}isDateTime(){return this.#r&&this.#n}isLocal(){return!this.#r||!this.#n||!this.#e}isDate(){return this.#r&&!this.#n}isTime(){return this.#n&&!this.#r}isValid(){return this.#r||this.#n}toISOString(){let r=super.toISOString();if(this.isDate())return r.slice(0,10);if(this.isTime())return r.slice(11,23);if(this.#e===null)return r.slice(0,-1);if(this.#e==="Z"||this.#e==="z")return r;let n=+this.#e.slice(1,3)*60+ +this.#e.slice(4,6);return n=this.#e[0]==="-"?n:-n,new Date(this.getTime()-n*6e4).toISOString().slice(0,-1)+this.#e}static wrapAsOffsetDateTime(r,n="Z"){let l=new e(r);return l.#e=n,l}static wrapAsLocalDateTime(r){let n=new e(r);return n.#e=null,n}static wrapAsLocalDate(r){let n=new e(r);return n.#n=!1,n.#e=null,n}static wrapAsLocalTime(r){let n=new e(r);return n.#r=!1,n.#e=null,n}};function c(e,r=10){return r===16?e>47&&e<58||e>64&&e<71||e>96&&e<103:e>47&&e<48+r}function N(e,r){return e===32||e===9||e===10||e===13||r&&(e===r||e===44)||e===35}function k(e,r){let n=e.p,l=e.s.charCodeAt(e.p);if(l===91||l===123){e.d--||u.x("document contains excessively nested structures. aborting.",e);let s=l===91?M(e):z(e);return e.d++,s}return l===34||l===39?E(e):l===116?((e.s.charCodeAt(++e.p)!==114||e.s.charCodeAt(++e.p)!==117||e.s.charCodeAt(++e.p)!==101)&&u.x("invalid value",e,n),e.p++,!0):l===102?((e.s.charCodeAt(++e.p)!==97||e.s.charCodeAt(++e.p)!==108||e.s.charCodeAt(++e.p)!==115||e.s.charCodeAt(++e.p)!==101)&&u.x("invalid value",e,n),e.p++,!1):l===43||l===45?O(e,e.p,e.s.charCodeAt(++e.p),44-l,r):e.s.charCodeAt(e.p+4)===45&&e.s.charCodeAt(e.p+7)===45?ie(e,l,r):e.s.charCodeAt(e.p+2)===58?te(e,l,r):O(e,e.p,l,0,r)}function O(e,r,n,l,s){let t=n,i=0,a=!1;if(t===105)return(e.s.charCodeAt(++e.p)!==110||e.s.charCodeAt(++e.p)!==102)&&u.x("invalid value",e,r),e.p++,(l||1)/0;if(t===110)return(e.s.charCodeAt(++e.p)!==97||e.s.charCodeAt(++e.p)!==110)&&u.x("invalid value",e,r),e.p++,NaN;if(t===48){if(++e.p>=e.s.length||N(t=e.s.charCodeAt(e.p),s))return e.bi===!0?0n:0;if(!l){if(t===120)return I(e,r,16,s);if(t===98)return I(e,r,2,s);if(t===111)return I(e,r,8,s)}t===46?i=2:t===101||t===69?i=4:u.x("illegal leading zero",e,r)}else c(t)||u.x("invalid value",e,r);for(;++e.p<e.s.length&&(t=e.s.charCodeAt(e.p),!N(t,s));)i||(i=1),t===95?(i&1||u.x("illegal underscore",e),i+=11,a=!0):i===1&&t===46?i=2:(i===1||i===3)&&(t===101||t===69)?i=4:i===4&&(t===43||t===45)||(c(t)?i>9?i-=11:i&1||i++:u.x("illegal character in numeric literal",e));if(!i){let f=(n-48)*(l||1);return e.bi===!0?BigInt(f):f}i&1||u.x("unfinished numeric value",e,r);let o=e.s.slice(r,e.p);return a&&(o=o.replaceAll("_","")),i>1?parseFloat(o):j(e,o,10,r)}function I(e,r,n,l){let s,t=1;for(;++e.p<e.s.length&&(s=e.s.charCodeAt(e.p),!N(s,l));)s===95?(t&1&&u.x("illegal underscore",e),t=3):c(s,n)?t&1&&t--:u.x("illegal character in numeric literal",e);t&1&&u.x("unfinished numeric value",e);let i=e.s.slice(r+2,e.p);return t&&(i=i.replaceAll("_","")),j(e,i,n,r)}function j(e,r,n,l){if(e.bi!==!0)e:{let s=parseInt(r,n);if(!Number.isSafeInteger(s)){if(e.bi)break e;u.x("integer value cannot be represented losslessly",e,l)}return s}return BigInt(n===10?r:(n===2?"0b":n===8?"0o":"0x")+r)}function ie(e,r,n){let l=e.p++,s;if(!c(r)||!c(e.s.charCodeAt(e.p++))||!c(e.s.charCodeAt(e.p++))||!c(e.s.charCodeAt(e.p++)))return O(e,e.p=l,r,0,n);if(e.p+=5,c(e.s.charCodeAt(e.p++))||u.x("invalid date-time: date part is malformed",e,l),e.p>=e.s.length||((r=e.s.charCodeAt(e.p))!==32||(s=!0,!c(e.s.charCodeAt(e.p+1))))&&r!==84&&r!==116){let i=e.s.slice(l,e.p);return T(e,i,3,!1,l)}if(e.s.charCodeAt(e.p+=3)!==58&&u.x("invalid date-time: time part is malformed",e,l),e.s.charCodeAt(e.p+=3)===58&&(e.p+=3),e.s.charCodeAt(e.p)===46)for(;c(e.s.charCodeAt(++e.p)););if(r=e.s.charCodeAt(e.p)){if(r===90||r===122){let i=e.s.slice(l,++e.p);return T(e,i,1,s,l,"[+00:00]")}if(r===43||r===45){let i=e.s.slice(l,e.p+=6);return T(e,i,1,s,l,!e.ld&&"["+e.s.slice(e.p-6,e.p)+"]")}}let t=e.s.slice(l,e.p);return T(e,t,2,s,l)}function te(e,r,n){let l=e.p;if(!c(r)||!c(e.s.charCodeAt(++e.p)))return O(e,--e.p,r,0,n);if(e.s.charCodeAt(e.p+=4)===58&&(e.p+=3),e.s.charCodeAt(e.p)===46)for(;c(e.s.charCodeAt(++e.p)););let s=e.s.slice(l,e.p);return T(e,s,4,!1,l)}function T(e,r,n,l,s,t){if(e.ld){let i=new b(r,n,l);return i.isValid()||u.x("invalid date",e,s),i}try{switch(t&&(r+=t),n){case 1:return Temporal.ZonedDateTime.from(r);case 2:return Temporal.PlainDateTime.from(r);case 3:return Temporal.PlainDate.from(r);case 4:return Temporal.PlainTime.from(r)}}catch(i){u.x(i instanceof Error?i.message:""+i,e,s)}}function le(e){for(;e.p<e.s.length;e.p++){let r=e.s.charCodeAt(e.p);if(r===10)break;if(r===13&&e.s.charCodeAt(e.p+1)===10){e.p++;break}(r<32&&r!==9||r===127)&&u.x("control characters are not allowed in comments",e)}}function g(e,r,n){let l;for(;e.p<e.s.length;){for(;e.p<e.s.length&&((l=e.s.charCodeAt(e.p))===32||l===9||!r&&(l===10||l===13&&e.s.charCodeAt(e.p+1)===10));)e.p++;if(n||l!==35)break;le(e)}}function D(e,r=61){let n,l=0,s=[],t,i=e.s.charCodeAt(n=e.p);do{if(i===r)return l||u.x("unexpected end of key",e),l===1&&s.push(e.s.slice(t,e.p)),e.p++,s;i===46?(l||u.x("illegal empty bare key",e),l===1&&s.push(e.s.slice(t,e.p)),l=0):!l&&(i===34||i===39)?(i===e.s.charCodeAt(e.p+1)&&i===e.s.charCodeAt(e.p+2)&&u.x("illegal quoted key: multiline strings are not allowed",e),s.push(E(e)),l=2,e.p--):i===32||i===9?l===1&&(s.push(e.s.slice(t,e.p)),l=2):l===2||i<48&&i!==45||i>57&&i<65||i>90&&i<97&&i!==95||i>122?u.x("illegal character in key",e):l||(l=1,t=e.p)}while(i=e.s.charCodeAt(++e.p));u.x("incomplete key-value: cannot find end of key",e,n)}function z(e){let r=e.p++,n=Object.create(null),l=new Set,s;for(;e.p<e.s.length;){if(g(e),(s=e.s.charCodeAt(e.p))===125)return e.p++,n;let t,i=n,a=!1,o=e.p,f=D(e);for(let d=0;d<f.length;d++){d&&(i=a?i[t]:i[t]=Object.create(null)),t=f[d],(a=Object.hasOwn(i,t))&&(typeof i[t]!="object"||l.has(i[t]))&&u.x("trying to redefine an already defined value",e,o);let m=t==="__proto__";if(e.uk&&(m||t==="constructor")){i=e.uk!==1&&u.x("document contains an unsafe property",e,o);break}!a&&m&&Object.defineProperty(i,t,{enumerable:!0,configurable:!0,writable:!0})}a&&u.x("trying to redefine an already defined value",e,o),g(e,!0,!0);let p=k(e,125);if(i&&typeof(i[t]=p)=="object"&&l.add(p),g(e),(s=e.s.charCodeAt(e.p++))===125)return n;s!==44&&u.x("expected comma or end of structure",e,e.p-1)}u.x("unfinished table",e,r)}function M(e){let r=e.p++,n=[],l;for(;e.p<e.s.length;){if(g(e),(l=e.s.charCodeAt(e.p))===93)return e.p++,n;if(n.push(k(e,93)),g(e),(l=e.s.charCodeAt(e.p++))===93)return n;l!==44&&u.x("expected comma or end of structure",e,e.p-1)}u.x("unfinished array",e,r)}function V(e,r,n,l,s){let t=n,i=l,a,o=!1,f;for(let p=0;p<r.length;p++){if(p){if(t=o?t[a]:t[a]=Object.create(null),i=(f=i[a]).c,s===0&&(f.t===1||f.t===2))return null;if(f.t===2){let d=t.length-1;t=t[d],i=i[d].c}}if(a=r[p],(o=Object.hasOwn(t,a))&&i[a]?.t===0&&i[a]?.d)return null;if(!o){let d=a==="__proto__";if(e.uk&&(d||a==="constructor"))return!1;d&&(Object.defineProperty(t,a,{enumerable:!0,configurable:!0,writable:!0}),Object.defineProperty(i,a,{enumerable:!0,configurable:!0,writable:!0})),i[a]={t:p<r.length-1&&s===2?3:s,d:!1,i:0,c:Object.create(null)}}}if(f=i[a],f.t!==s&&!(s===1&&f.t===3)||(s===2&&(f.d||(f.d=!0,t[a]=[]),t[a].push(t=Object.create(null)),f.c[f.i++]=f={t:1,d:!1,i:0,c:Object.create(null)}),f.d))return null;if(f.d=!0,s===1)t=o?t[a]:t[a]=Object.create(null);else if(s===0&&o)return null;return[a,t,f.c]}function B(e,r,n){(r===null||e.uk===2)&&u.x(r===null?"trying to redefine an already defined table or value":"document contains an unsafe property",e,n)}function y(e,r={}){let n={s:e,p:0,d:r.maxDepth??1e3,bi:r.integersAsBigInt??!1,ld:r.useLegacyDate??!0,uk:r.unsafeKeyBehaviour==="throw"?2:r.unsafeKeyBehaviour==="drop"?1:0},l=Object.create(null),s=Object.create(null),t,i=!1,a=l,o=s;for(e.charCodeAt(0)===65279&&n.p++,g(n);n.p<e.length;){if(e.charCodeAt(n.p)===91){let f=e.charCodeAt(++n.p)===91;t=n.p+=+f,i=!1;let p=D(n,93);f&&(e.charCodeAt(n.p)!==93&&u.x("expected end of table array declaration",n),n.p++);let d=V(n,p,l,s,f?2:1);d?(o=d[2],a=d[1]):(B(n,d,t),i=!0)}else{t=n.p;let f=D(n),p=V(n,f,a,o,0);!p&&!i&&B(n,p,t),g(n,!0,!0);let d=k(n,void 0);p&&!i&&(p[1][p[0]]=d)}g(n,!0),n.p<e.length&&(t=e.charCodeAt(n.p))!==10&&(t!==13||e.charCodeAt(n.p+1)!==10)&&u.x("each key-value declaration must be followed by an end-of-line",n),g(n)}return l}var se=/^[a-z0-9-_]+$/i,U=!!"".isWellFormed;function v(e){let r=typeof e;if(r==="object"){if(Array.isArray(e))return"array";if(typeof e.getUTCDate=="function"&&e instanceof Date)return"date";if(globalThis.Temporal){if(e.until){if(e instanceof Temporal.ZonedDateTime)return"temporal/tz+uc";if(e instanceof Temporal.PlainDateTime||e instanceof Temporal.PlainDate)return"temporal/uc";if(e instanceof Temporal.PlainTime||e instanceof Temporal.Instant)return"temporal";if(e instanceof Temporal.PlainYearMonth)return"temporal/x"}else if(e.toPlainDate&&e instanceof Temporal.PlainMonthDay||e.negated&&e instanceof Temporal.Duration)return"temporal/x"}}return r}function ae(e){for(let r=0;r<e.length;r++)if(v(e[r])!=="object")return!1;return e.length!=0}function F(e){return JSON.stringify(e).replaceAll("\x7F","\\u007f")}function oe(e){return F(U?e.toWellFormed():e)}function R(e){if(se.test(e))return e;if(U&&!e.isWellFormed())throw new RangeError("key contains illegal lone surrogates");return F(e)}function $(e,r,n,l,s){if(n===0)throw new Error("Could not stringify the object: maximum object depth exceeded");switch(r){case"number":if(isNaN(e))return"nan";if(e===1/0)return"inf";if(e===-1/0)return"-inf";if(Number.isInteger(e)&&(l||!Number.isSafeInteger(e)))return e.toFixed(1);case"bigint":case"boolean":case"temporal":return e.toString();case"string":return oe(e);case"date":if(isNaN(e.getTime()))throw new TypeError("cannot serialize invalid date");return e.toISOString();case"object":return fe(e,n,l,s);case"array":return ue(e,n,l,s);case"temporal/tz+uc":if(s){let t=e.timeZoneId,i=t.charCodeAt(0);if(i!==43&&i!==45&&(i!==85&&i!==71&&i!==90&&i!==69||t!=="UTC"&&t!=="UCT"&&t!=="Universal"&&t!=="Zulu"&&!t.startsWith("GMT")&&t!=="Greenwich"&&!t.startsWith("Etc/")))throw new TypeError("Temporal objects with an IANA timezone are not allowed in Temporal strict mode")}case"temporal/uc":if(s&&e.calendarId!=="iso8601")throw new TypeError("Temporal objects with a non-default calendar are not allowed in Temporal strict mode");return e.toString({calendarName:"never",timeZoneName:"never"});case"temporal/x":throw new TypeError("Unsupported "+e[Symbol.toStringTag])}}function fe(e,r,n,l){let s=Object.keys(e);if(s.length===0)return"{}";let t="{ ";for(let i=0;i<s.length;i++){let a=s[i];i&&(t+=", "),t+=R(a)+" = "+$(e[a],v(e[a]),r-1,n,l)}return t+" }"}function ue(e,r,n,l){if(e.length===0)return"[]";let s="[ ";for(let t=0;t<e.length;t++){if(t&&(s+=", "),e[t]===null||e[t]===void 0)throw new TypeError("arrays cannot contain null or undefined values");s+=$(e[t],v(e[t]),r-1,n,l)}return s+" ]"}function pe(e,r,n,l,s){if(n===0)throw new Error("Could not stringify the object: maximum object depth exceeded");let t="";for(let i=0;i<e.length;i++)t+=`${t&&`
+${t}`,n),this.line=l,this.column=s,this.codeblock=t}static x(r,n,l){throw new e(r,{toml:n.s,ptr:l??n.p})}};function E(e){let r=e.p,n=e.s.charCodeAt(e.p++),l=n,s=n===39,t=n===e.s.charCodeAt(e.p)&&n===e.s.charCodeAt(e.p+1);t&&((n=e.s.charCodeAt(e.p+=2))===10?e.p++:n===13&&e.s.charCodeAt(e.p+1)===10&&(e.p+=2));let i="",a=e.p,o=0;for(;e.p<e.s.length;e.p++)if(n=e.s.charCodeAt(e.p),t&&(n===10||n===13&&e.s.charCodeAt(e.p+1)===10))o=o&&3;else if(n<32&&n!==9||n===127)u.x("control characters are not allowed in strings",e);else if((!o||o===3)&&n===l&&(!t||e.s.charCodeAt(e.p+1)===l&&e.s.charCodeAt(e.p+2)===l)){if(t&&(e.s.charCodeAt(e.p+3)===l&&e.p++,e.s.charCodeAt(e.p+3)===l&&e.p++),!o){let f=e.s.slice(a,e.p);i=i?i+f:f}return e.p+=t?3:1,i}else if(!o)!s&&n===92&&(i+=e.s.slice(a,a=e.p),o=1);else if(o===1)if(n===120||n===117||n===85){let f=e.p++-1,p=0,d=n===120?2:n===117?4:8;for(let h=0;h<d;h++,e.p++){let m=e.s.charCodeAt(e.p),A=m>=48&&m<=57?m-48:m>=65&&m<=70?m-65+10:m>=97&&m<=102?m-97+10:-1;A<0&&u.x("invalid non-hex character in unicode escape",e),p=p<<4|A}(p<0||p>1114111||p>=55296&&p<=57343)&&u.x("invalid unicode escape",e,f),i+=String.fromCodePoint(p),a=e.p--,o=0}else t&&(n===32||n===9)?o=2:(n===98?i+="\b":n===116?i+="	":n===110?i+=`
+`:n===102?i+="\f":n===114?i+="\r":n===101?i+="\x1B":n===34?i+='"':n===92?i+="\\":u.x("unrecognised escape sequence",e),a=e.p+1,o=0);else n!==32&&n!==9&&(o===2&&u.x("invalid escape: only line-ending whitespace may be escaped",e,a),o=!s&&n===92?1:0,a=e.p);u.x("unfinished string",e,r)}var ne=/^(\d{4}-\d{2}-\d{2})?[Tt ]?(?:(\d{2}):\d{2}(?::\d{2}(?:\.\d+)?)?)?(Z|z|[-+]\d{2}:\d{2})?$/i,b=class e extends Date{#r=!1;#n=!1;#e=null;constructor(r,n,l){let s=!0,t=!0,i="Z",a;if(typeof r=="string")if(n)e:{if(n<3){if(+r.slice(11,13)>23){r="";break e}n===2?(i=null,r+="Z"):(a=r.charCodeAt(r.length-1))!==90&&a!==122&&(i=r.slice(r.length-6)),l&&(r=r.slice(0,10)+"T"+r.slice(11))}else n===4&&(r=+r.slice(0,2)>23?"":`0000-01-01T${r}Z`);s=n!==4,t=n!==3}else{let o=r.match(ne);o?(o[1]||(s=!1,r=`0000-01-01T${r}`),t=!!o[2],t&&r[10]===" "&&(r=r.replace(" ","T")),o[2]&&+o[2]>23?r="":(i=o[3]||null,!i&&t&&(r+="Z"))):r=""}super(r),isNaN(this.getTime())||(this.#r=s,this.#n=t,this.#e=i)}isDateTime(){return this.#r&&this.#n}isLocal(){return!this.#r||!this.#n||!this.#e}isDate(){return this.#r&&!this.#n}isTime(){return this.#n&&!this.#r}isValid(){return this.#r||this.#n}toISOString(){let r=super.toISOString();if(this.isDate())return r.slice(0,10);if(this.isTime())return r.slice(11,23);if(this.#e===null)return r.slice(0,-1);if(this.#e==="Z"||this.#e==="z")return r;let n=+this.#e.slice(1,3)*60+ +this.#e.slice(4,6);return n=this.#e[0]==="-"?n:-n,new Date(this.getTime()-n*6e4).toISOString().slice(0,-1)+this.#e}static wrapAsOffsetDateTime(r,n="Z"){let l=new e(r);return l.#e=n,l}static wrapAsLocalDateTime(r){let n=new e(r);return n.#e=null,n}static wrapAsLocalDate(r){let n=new e(r);return n.#n=!1,n.#e=null,n}static wrapAsLocalTime(r){let n=new e(r);return n.#r=!1,n.#e=null,n}};function c(e,r=10){return r===16?e>47&&e<58||e>64&&e<71||e>96&&e<103:e>47&&e<48+r}function N(e,r){return e===32||e===9||e===10||e===13||r&&(e===r||e===44)||e===35}function k(e,r){let n=e.p,l=e.s.charCodeAt(e.p);if(l===91||l===123){e.d--||u.x("document contains excessively nested structures. aborting.",e);let s=l===91?M(e):z(e);return e.d++,s}return l===34||l===39?E(e):l===116?((e.s.charCodeAt(++e.p)!==114||e.s.charCodeAt(++e.p)!==117||e.s.charCodeAt(++e.p)!==101)&&u.x("invalid value",e,n),e.p++,!0):l===102?((e.s.charCodeAt(++e.p)!==97||e.s.charCodeAt(++e.p)!==108||e.s.charCodeAt(++e.p)!==115||e.s.charCodeAt(++e.p)!==101)&&u.x("invalid value",e,n),e.p++,!1):l===43||l===45?O(e,e.p,e.s.charCodeAt(++e.p),44-l,r):e.s.charCodeAt(e.p+4)===45&&e.s.charCodeAt(e.p+7)===45?ie(e,l,r):e.s.charCodeAt(e.p+2)===58?te(e,l,r):O(e,e.p,l,0,r)}function O(e,r,n,l,s){let t=n,i=0,a=!1;if(t===105)return(e.s.charCodeAt(++e.p)!==110||e.s.charCodeAt(++e.p)!==102)&&u.x("invalid value",e,r),e.p++,(l||1)/0;if(t===110)return(e.s.charCodeAt(++e.p)!==97||e.s.charCodeAt(++e.p)!==110)&&u.x("invalid value",e,r),e.p++,NaN;if(t===48){if(++e.p>=e.s.length||N(t=e.s.charCodeAt(e.p),s))return e.bi===!0?0n:0;if(!l){if(t===120)return I(e,r,16,s);if(t===98)return I(e,r,2,s);if(t===111)return I(e,r,8,s)}t===46?i=2:t===101||t===69?i=4:u.x("illegal leading zero",e,r)}else c(t)||u.x("invalid value",e,r);for(;++e.p<e.s.length&&(t=e.s.charCodeAt(e.p),!N(t,s));)i||(i=1),t===95?(i&1||u.x("illegal underscore",e),i+=11,a=!0):i===1&&t===46?i=2:(i===1||i===3)&&(t===101||t===69)?i=4:i===4&&(t===43||t===45)||(c(t)?i>9?i-=11:i&1||i++:u.x("illegal character in numeric literal",e));if(!i){let f=(n-48)*(l||1);return e.bi===!0?BigInt(f):f}i&1||u.x("unfinished numeric value",e,r);let o=e.s.slice(r,e.p);return a&&(o=o.replaceAll("_","")),i>1?parseFloat(o):j(e,o,10,r)}function I(e,r,n,l){let s,t=1;for(;++e.p<e.s.length&&(s=e.s.charCodeAt(e.p),!N(s,l));)s===95?(t&1&&u.x("illegal underscore",e),t=3):c(s,n)?t&1&&t--:u.x("illegal character in numeric literal",e);t&1&&u.x("unfinished numeric value",e);let i=e.s.slice(r+2,e.p);return t&&(i=i.replaceAll("_","")),j(e,i,n,r)}function j(e,r,n,l){if(e.bi!==!0)e:{let s=parseInt(r,n);if(!Number.isSafeInteger(s)){if(e.bi)break e;u.x("integer value cannot be represented losslessly",e,l)}return s}return BigInt(n===10?r:(n===2?"0b":n===8?"0o":"0x")+r)}function ie(e,r,n){let l=e.p++,s;if(!c(r)||!c(e.s.charCodeAt(e.p++))||!c(e.s.charCodeAt(e.p++))||!c(e.s.charCodeAt(e.p++)))return O(e,e.p=l,r,0,n);if(e.p+=5,c(e.s.charCodeAt(e.p++))||u.x("invalid date-time: date part is malformed",e,l),e.p>=e.s.length||((r=e.s.charCodeAt(e.p))!==32||(s=!0,!c(e.s.charCodeAt(e.p+1))))&&r!==84&&r!==116){let i=e.s.slice(l,e.p);return T(e,i,3,!1,l)}if(e.s.charCodeAt(e.p+=3)!==58&&u.x("invalid date-time: time part is malformed",e,l),e.s.charCodeAt(e.p+=3)===58&&(e.p+=3),e.s.charCodeAt(e.p)===46)for(;c(e.s.charCodeAt(++e.p)););if(r=e.s.charCodeAt(e.p)){if(r===90||r===122){let i=e.s.slice(l,++e.p);return T(e,i,1,s,l,"[+00:00]")}if(r===43||r===45){let i=e.s.slice(l,e.p+=6);return T(e,i,1,s,l,!e.ld&&"["+e.s.slice(e.p-6,e.p)+"]")}}let t=e.s.slice(l,e.p);return T(e,t,2,s,l)}function te(e,r,n){let l=e.p;if(!c(r)||!c(e.s.charCodeAt(++e.p)))return O(e,--e.p,r,0,n);if(e.s.charCodeAt(e.p+=4)===58&&(e.p+=3),e.s.charCodeAt(e.p)===46)for(;c(e.s.charCodeAt(++e.p)););let s=e.s.slice(l,e.p);return T(e,s,4,!1,l)}function T(e,r,n,l,s,t){if(e.ld){let i=new b(r,n,l);return i.isValid()||u.x("invalid date",e,s),i}try{switch(t&&(r+=t),n){case 1:return Temporal.ZonedDateTime.from(r);case 2:return Temporal.PlainDateTime.from(r);case 3:return Temporal.PlainDate.from(r);case 4:return Temporal.PlainTime.from(r)}}catch(i){u.x(i instanceof Error?i.message:""+i,e,s)}}function le(e){for(;e.p<e.s.length;e.p++){let r=e.s.charCodeAt(e.p);if(r===10)break;if(r===13&&e.s.charCodeAt(e.p+1)===10){e.p++;break}(r<32&&r!==9||r===127)&&u.x("control characters are not allowed in comments",e)}}function g(e,r,n){let l;for(;e.p<e.s.length;){for(;e.p<e.s.length&&((l=e.s.charCodeAt(e.p))===32||l===9||!r&&(l===10||l===13&&e.s.charCodeAt(e.p+1)===10));)e.p++;if(n||l!==35)break;le(e)}}function D(e,r=61){let n,l=0,s=[],t,i=e.s.charCodeAt(n=e.p);do{if(i===r)return l||u.x("unexpected end of key",e),l===1&&s.push(e.s.slice(t,e.p)),e.p++,s;i===46?(l||u.x("illegal empty bare key",e),l===1&&s.push(e.s.slice(t,e.p)),l=0):!l&&(i===34||i===39)?(i===e.s.charCodeAt(e.p+1)&&i===e.s.charCodeAt(e.p+2)&&u.x("illegal quoted key: multiline strings are not allowed",e),s.push(E(e)),l=2,e.p--):i===32||i===9?l===1&&(s.push(e.s.slice(t,e.p)),l=2):l===2||i<48&&i!==45||i>57&&i<65||i>90&&i<97&&i!==95||i>122?u.x("illegal character in key",e):l||(l=1,t=e.p)}while(i=e.s.charCodeAt(++e.p));u.x("incomplete key-value: cannot find end of key",e,n)}function z(e){let r=e.p++,n=Object.create(null),l=new Set,s;for(;e.p<e.s.length;){if(g(e),(s=e.s.charCodeAt(e.p))===125)return e.p++,n;let t,i=n,a=!1,o=e.p,f=D(e);for(let d=0;d<f.length;d++){d&&(i=a?i[t]:i[t]=Object.create(null)),t=f[d],(a=Object.hasOwn(i,t))&&(typeof i[t]!="object"||l.has(i[t]))&&u.x("trying to redefine an already defined value",e,o);let h=t==="__proto__";if(e.uk&&(h||t==="constructor")){i=e.uk!==1&&u.x("document contains an unsafe property",e,o);break}!a&&h&&Object.defineProperty(i,t,{enumerable:!0,configurable:!0,writable:!0})}a&&u.x("trying to redefine an already defined value",e,o),g(e,!0,!0);let p=k(e,125);if(i&&typeof(i[t]=p)=="object"&&l.add(p),g(e),(s=e.s.charCodeAt(e.p++))===125)return n;s!==44&&u.x("expected comma or end of structure",e,e.p-1)}u.x("unfinished table",e,r)}function M(e){let r=e.p++,n=[],l;for(;e.p<e.s.length;){if(g(e),(l=e.s.charCodeAt(e.p))===93)return e.p++,n;if(n.push(k(e,93)),g(e),(l=e.s.charCodeAt(e.p++))===93)return n;l!==44&&u.x("expected comma or end of structure",e,e.p-1)}u.x("unfinished array",e,r)}function V(e,r,n,l,s){let t=n,i=l,a,o=!1,f;for(let p=0;p<r.length;p++){if(p){if(t=o?t[a]:t[a]=Object.create(null),i=(f=i[a]).c,s===0&&(f.t===1||f.t===2))return null;if(f.t===2){let d=t.length-1;t=t[d],i=i[d].c}}if(a=r[p],(o=Object.hasOwn(t,a))&&i[a]?.t===0&&i[a]?.d)return null;if(!o){let d=a==="__proto__";if(e.uk&&(d||a==="constructor"))return!1;d&&(Object.defineProperty(t,a,{enumerable:!0,configurable:!0,writable:!0}),Object.defineProperty(i,a,{enumerable:!0,configurable:!0,writable:!0})),i[a]={t:p<r.length-1&&s===2?3:s,d:!1,i:0,c:Object.create(null)}}}if(f=i[a],f.t!==s&&!(s===1&&f.t===3)||(s===2&&(f.d||(f.d=!0,t[a]=[]),t[a].push(t=Object.create(null)),f.c[f.i++]=f={t:1,d:!1,i:0,c:Object.create(null)}),f.d))return null;if(f.d=!0,s===1)t=o?t[a]:t[a]=Object.create(null);else if(s===0&&o)return null;return[a,t,f.c]}function B(e,r,n){(r===null||e.uk===2)&&u.x(r===null?"trying to redefine an already defined table or value":"document contains an unsafe property",e,n)}function y(e,r={}){let n={s:e,p:0,d:r.maxDepth??1e3,bi:r.integersAsBigInt??!1,ld:r.useLegacyDate??!0,uk:r.unsafeKeyBehaviour==="throw"?2:r.unsafeKeyBehaviour==="drop"?1:0},l=Object.create(null),s=Object.create(null),t,i=!1,a=l,o=s;for(e.charCodeAt(0)===65279&&n.p++,g(n);n.p<e.length;){if(e.charCodeAt(n.p)===91){let f=e.charCodeAt(++n.p)===91;t=n.p+=+f,i=!1;let p=D(n,93);f&&(e.charCodeAt(n.p)!==93&&u.x("expected end of table array declaration",n),n.p++);let d=V(n,p,l,s,f?2:1);d?(o=d[2],a=d[1]):(B(n,d,t),i=!0)}else{t=n.p;let f=D(n),p=V(n,f,a,o,0);!p&&!i&&B(n,p,t),g(n,!0,!0);let d=k(n,void 0);p&&!i&&(p[1][p[0]]=d)}g(n,!0),n.p<e.length&&(t=e.charCodeAt(n.p))!==10&&(t!==13||e.charCodeAt(n.p+1)!==10)&&u.x("each key-value declaration must be followed by an end-of-line",n),g(n)}return l}var se=/^[a-z0-9-_]+$/i,R=!!"".isWellFormed;function v(e){let r=typeof e;if(r==="object"){if(Array.isArray(e))return"array";if(typeof e.getUTCDate=="function"&&e instanceof Date)return"date";if(globalThis.Temporal){if(e.until){if(e instanceof Temporal.ZonedDateTime)return"temporal/tz+uc";if(e instanceof Temporal.PlainDateTime||e instanceof Temporal.PlainDate)return"temporal/uc";if(e instanceof Temporal.PlainTime||e instanceof Temporal.Instant)return"temporal";if(e instanceof Temporal.PlainYearMonth)return"temporal/x"}else if(e.toPlainDate&&e instanceof Temporal.PlainMonthDay||e.negated&&e instanceof Temporal.Duration)return"temporal/x"}}return r}function ae(e){for(let r=0;r<e.length;r++)if(v(e[r])!=="object")return!1;return e.length!=0}function U(e){return JSON.stringify(e).replaceAll("\x7F","\\u007f")}function oe(e){return U(R?e.toWellFormed():e)}function F(e){if(se.test(e))return e;if(R&&!e.isWellFormed())throw new RangeError("key contains illegal lone surrogates");return U(e)}function $(e,r,n,l,s){if(n===0)throw new Error("Could not stringify the object: maximum object depth exceeded");switch(r){case"number":if(isNaN(e))return"nan";if(e===1/0)return"inf";if(e===-1/0)return"-inf";if(Number.isInteger(e)&&(l||!Number.isSafeInteger(e)))return e.toFixed(1);case"bigint":case"boolean":case"temporal":return e.toString();case"string":return oe(e);case"date":if(isNaN(e.getTime()))throw new TypeError("cannot serialize invalid date");return e.toISOString();case"object":return fe(e,n,l,s);case"array":return ue(e,n,l,s);case"temporal/tz+uc":if(s){let t=e.timeZoneId,i=t.charCodeAt(0);if(i!==43&&i!==45&&(i!==85&&i!==71&&i!==90&&i!==69||t!=="UTC"&&t!=="UCT"&&t!=="Universal"&&t!=="Zulu"&&!t.startsWith("GMT")&&t!=="Greenwich"&&!t.startsWith("Etc/")))throw new TypeError("Temporal objects with an IANA timezone are not allowed in Temporal strict mode")}case"temporal/uc":if(s&&e.calendarId!=="iso8601")throw new TypeError("Temporal objects with a non-default calendar are not allowed in Temporal strict mode");return e.toString({calendarName:"never",timeZoneName:"never"});case"temporal/x":throw new TypeError("Unsupported "+e[Symbol.toStringTag])}}function fe(e,r,n,l){let s=Object.keys(e);if(s.length===0)return"{}";let t="{ ";for(let i=0;i<s.length;i++){let a=s[i];i&&(t+=", "),t+=F(a)+" = "+$(e[a],v(e[a]),r-1,n,l)}return t+" }"}function ue(e,r,n,l){if(e.length===0)return"[]";let s="[ ";for(let t=0;t<e.length;t++){if(t&&(s+=", "),e[t]===null||e[t]===void 0)throw new TypeError("arrays cannot contain null or undefined values");s+=$(e[t],v(e[t]),r-1,n,l)}return s+" ]"}function pe(e,r,n,l,s){if(n===0)throw new Error("Could not stringify the object: maximum object depth exceeded");let t="";for(let i=0;i<e.length;i++)t+=`${t&&`
 `}[[${r}]]
-`,t+=_(0,e[i],r,n,l,s);return t}function _(e,r,n,l,s,t){if(l===0)throw new Error("Could not stringify the object: maximum object depth exceeded");let i="",a="",o=Object.keys(r);for(let f=0;f<o.length;f++){let p=o[f];if(r[p]!==null&&r[p]!==void 0){let d=v(r[p]);if(d==="symbol"||d==="function")throw new TypeError(`cannot serialize values of type '${d}'`);let m=R(p);if(d==="array"&&ae(r[p]))a+=(a&&`
-`)+pe(r[p],n?`${n}.${m}`:m,l-1,s,t);else if(d==="object"){let h=n?`${n}.${m}`:m;a+=(a&&`
-`)+_(h,r[p],h,l-1,s,t)}else i+=m,i+=" = ",i+=$(r[p],d,l,s,t),i+=`
+`,t+=_(0,e[i],r,n,l,s);return t}function _(e,r,n,l,s,t){if(l===0)throw new Error("Could not stringify the object: maximum object depth exceeded");let i="",a="",o=Object.keys(r);for(let f=0;f<o.length;f++){let p=o[f];if(r[p]!==null&&r[p]!==void 0){let d=v(r[p]);if(d==="symbol"||d==="function")throw new TypeError(`cannot serialize values of type '${d}'`);let h=F(p);if(d==="array"&&ae(r[p]))a+=(a&&`
+`)+pe(r[p],n?`${n}.${h}`:h,l-1,s,t);else if(d==="object"){let m=n?`${n}.${h}`:h;a+=(a&&`
+`)+_(m,r[p],m,l-1,s,t)}else i+=h,i+=" = ",i+=$(r[p],d,l,s,t),i+=`
 `}}return e&&(i||!a)&&(i=i?`[${e}]
 ${i}`:`[${e}]`),i&&a?`${i}
 ${a}`:i||a}function P(e,{maxDepth:r=1e3,numbersAsFloat:n=!1,strictTemporal:l=!1}={}){if(v(e)!=="object")throw new TypeError("stringify can only be called with an object");let s=_(0,e,"",r,n,l);return s[s.length-1]!==`
 `?s+`
-`:s}function W(e,r,n){if(!e)return;let{realpathSync:l,statSync:s}=r("node:fs"),{basename:t,dirname:i,join:a,resolve:o}=r("node:path"),f=l(e);if(!s(f).isFile())return;if(t(f)!=="codex.js")return f;let p=r("node:module").createRequire(f),d=o(i(f),".."),m={x64:"x86_64-unknown-linux-musl",arm64:"aarch64-unknown-linux-musl"}[n],h=a(d,"package.json");if(!m||!s(h,{throwIfNoEntry:!1})?.isFile()||p(h).name!=="@openai/codex")return f;let A=d;try{A=i(p.resolve("@openai/codex-linux-"+n+"/package.json"))}catch(Z){if(Z.code!=="MODULE_NOT_FOUND")throw Z}let C=a(A,"vendor",m,"bin","codex");return s(C,{throwIfNoEntry:!1})?.isFile()?l(C):f}var w="dyne-gestalt-agents",L="https://github.com/dyne/gestalt-agents.git",de=/^[a-f0-9]{40}$/;async function K({marketplace:e,marketplaceName:r,config:n,mode:l,readProvenance:s,git:t,installedGitDir:i,windowsRevision:a}){if(e!=="dyne/gestalt-agents"||r!==w)return null;let o=y(n).marketplaces?.[w];if(o&&(o.source_type!=="git"||o.source!==L))return null;if(o?.ref!==void 0){let p=await s(),d;try{d=JSON.parse(p??"null")?.managedAgentsRef}catch(m){if(!(m instanceof SyntaxError))throw m}if(o.ref!==d)return null}let f;if(o&&l==="install"&&(o.ref||i))f=o.ref??(await t(["--git-dir",i,"rev-parse","--verify","HEAD^{commit}"])).trim();else if(a)f=a;else{let p=await t(["ls-remote","--tags","--sort=-version:refname",L,"refs/tags/v*"]),d=new Map;for(let m of p.split(/\r?\n/)){let h=/^([a-f0-9]{40})\s+refs\/tags\/(v\d+\.\d+\.\d+)(\^\{\})?$/.exec(m);h&&(h[3]||!d.has(h[2]))&&d.set(h[2],h[1])}f=d.values().next().value}if(!de.test(f??""))throw new Error("Cannot determine an immutable Gestalt Agents release commit");return{ref:f,fresh:!o,changing:o?.ref!==f}}function G(e,r,n){let l=y(e).marketplaces?.[w];if(l?.source_type!=="git"||l.source!==L||l.ref!==n||r.trim()!==n)throw new Error("Codex did not activate the selected Gestalt Agents commit and ref")}function H(e,r,n){let l=y(e),s=l.marketplaces[w];if(s.ref===r)return e;let t=s.ref;s.ref=r;function i(a){try{return n(y(a),l)}catch{return!1}}if(t!==void 0)for(let a of e.matchAll(/(["'])([a-f0-9]{40})\1/g)){if(a[2]!==t)continue;let o=a.index+1,f=e.slice(0,o)+r+e.slice(o+t.length);if(i(f))return f}else{let a=e.includes(`\r
+`:s}function W(e,r,n){if(!e)return;let{realpathSync:l,statSync:s}=r("node:fs"),{basename:t,dirname:i,join:a,resolve:o}=r("node:path"),f=l(e);if(!s(f).isFile())return;if(t(f)!=="codex.js")return f;let p=r("node:module").createRequire(f),d=o(i(f),".."),h={x64:"x86_64-unknown-linux-musl",arm64:"aarch64-unknown-linux-musl"}[n],m=a(d,"package.json");if(!h||!s(m,{throwIfNoEntry:!1})?.isFile()||p(m).name!=="@openai/codex")return f;let A=d;try{A=i(p.resolve("@openai/codex-linux-"+n+"/package.json"))}catch(Z){if(Z.code!=="MODULE_NOT_FOUND")throw Z}let C=a(A,"vendor",h,"bin","codex");return s(C,{throwIfNoEntry:!1})?.isFile()?l(C):f}var w="dyne-gestalt-agents",L="https://github.com/dyne/gestalt-agents.git",de=/^[a-f0-9]{40}$/;async function K({marketplace:e,marketplaceName:r,config:n,mode:l,readProvenance:s,git:t,installedGitDir:i}){if(e!=="dyne/gestalt-agents"||r!==w)return null;let a=y(n).marketplaces?.[w];if(a&&(a.source_type!=="git"||a.source!==L))return null;if(a?.ref!==void 0){let f=await s(),p;try{p=JSON.parse(f??"null")?.managedAgentsRef}catch(d){if(!(d instanceof SyntaxError))throw d}if(a.ref!==p)return null}let o;if(a&&l==="install"&&(a.ref||i))o=a.ref??(await t(["--git-dir",i,"rev-parse","--verify","HEAD^{commit}"])).trim();else{let f=await t(["ls-remote","--tags","--sort=-version:refname",L,"refs/tags/v*"]),p=new Map;for(let d of f.split(/\r?\n/)){let h=/^([a-f0-9]{40})\s+refs\/tags\/(v\d+\.\d+\.\d+)(\^\{\})?$/.exec(d);h&&(h[3]||!p.has(h[2]))&&p.set(h[2],h[1])}o=p.values().next().value}if(!de.test(o??""))throw new Error("Cannot determine an immutable Gestalt Agents release commit");return{ref:o,fresh:!a,changing:a?.ref!==o}}function G(e,r,n){let l=y(e).marketplaces?.[w];if(l?.source_type!=="git"||l.source!==L||l.ref!==n||r.trim()!==n)throw new Error("Codex did not activate the selected Gestalt Agents commit and ref")}function H(e,r,n){let l=y(e),s=l.marketplaces[w];if(s.ref===r)return e;let t=s.ref;s.ref=r;function i(a){try{return n(y(a),l)}catch{return!1}}if(t!==void 0)for(let a of e.matchAll(/(["'])([a-f0-9]{40})\1/g)){if(a[2]!==t)continue;let o=a.index+1,f=e.slice(0,o)+r+e.slice(o+t.length);if(i(f))return f}else{let a=e.includes(`\r
 `)?`\r
 `:`
 `;for(let o of e.matchAll(/(?:["']source_type["']|\bsource_type)\s*=\s*(?:"git"|'git')/g)){let f=o.index+o[0].length,p=e.indexOf(`
-`,f),d=p<0?e.length:p+1;for(let m of["",w+".","marketplaces."+w+"."]){let h=m+'ref = "'+r+'"',A=e.slice(0,f)+", "+h+e.slice(f);if(i(A))return A;let C=e.slice(0,d)+(p<0?a:"")+h+a+e.slice(d);if(i(C))return C}}}throw new Error("Cannot record the Gestalt Agents ref without changing other Codex settings")}return x(he);})();
+`,f),d=p<0?e.length:p+1;for(let h of["",w+".","marketplaces."+w+"."]){let m=h+'ref = "'+r+'"',A=e.slice(0,f)+", "+m+e.slice(f);if(i(A))return A;let C=e.slice(0,d)+(p<0?a:"")+m+a+e.slice(d);if(i(C))return C}}}throw new Error("Cannot record the Gestalt Agents ref without changing other Codex settings")}return x(he);})();
 // END BUNDLED PROFILE TOML PARSER
 const args = process.argv.slice(2);
 const manager = process.env.GESTALT_MANAGER_BIN;
@@ -6105,8 +6113,73 @@ print_check() {
   printf '%-24s %s\n' "$label" "$status"
 }
 
+codex_component_path() {
+  PATH="$gestalt_home/bin:$codex_home/bin${PATH:+:$PATH}" type -P codex
+}
+
+invoke_codex_component() (
+  local executable=$1
+  shift
+  unset CODEX_MANAGED_BY_VITE_PLUS CODEX_MANAGED_BY_PNPM CODEX_MANAGED_BY_NPM CODEX_MANAGED_BY_BUN
+  export CODEX_HOME="$codex_home" GESTALT_HOME="$gestalt_home"
+  export PATH="$gestalt_home/bin:$codex_home/bin${PATH:+:$PATH}"
+  exec "$executable" "$@"
+)
+
+codex_component_unavailable() {
+  if [[ $1 == optional ]]; then
+    log "skipping Codex update: $2"
+  else
+    die "$2"
+  fi
+}
+
+codex_component() {
+  local action=$1 mode=$2 selected entry help
+  if ! selected=$(codex_component_path) || [[ $selected != /* ]]; then
+    codex_component_unavailable "$mode" 'Codex is not installed on the selected absolute PATH'
+    return
+  fi
+  log "Codex launcher $selected"
+  if [[ $action == version ]]; then
+    invoke_codex_component "$selected" --version
+    return
+  fi
+  if [[ $action == update ]]; then
+    entry=$(node -p 'require("node:fs").realpathSync(process.argv[1])' "$selected") ||
+      die "could not resolve Codex launcher $selected"
+    case "$selected:$entry" in
+      */_npx/*|*/node_modules/.bin/*)
+        codex_component_unavailable "$mode" "Codex was selected from a project or npm exec cache at $selected; update that dependency or select a global Codex installation"
+        return ;;
+    esac
+  fi
+  if ! help=$(invoke_codex_component "$selected" --help); then
+    codex_component_unavailable "$mode" "could not read help from $selected"
+    return
+  fi
+  if ! grep -Eq "^  $action[[:blank:]]{2,}" <<< "$help"; then
+    codex_component_unavailable "$mode" "the selected Codex does not advertise 'codex $action'; check its installation method with 'gestalt codex version'"
+    return
+  fi
+  if [[ $action == doctor ]]; then
+    invoke_codex_component "$selected" doctor --ascii --no-color
+  else
+    (cd -- / && invoke_codex_component "$selected" update) || die 'Codex update failed'
+    command_codex version
+  fi
+}
+
+command_codex() {
+  case "${1:-help}:$#" in
+    help:0|help:1|-h:1|--help:1) printf 'Usage: gestalt codex version|doctor|update\n' ;;
+    version:1|doctor:1|update:1) codex_component "$1" required ;;
+    *) die 'Usage: gestalt codex version|doctor|update' ;;
+  esac
+}
+
 command_version() {
-  local value plugin label
+  local value plugin label codex_launcher
   printf 'Gestalt Manager %s\n' "$GESTALT_CLI_VERSION"
   if [[ -x $mobile_bin ]]; then
     value=$("$mobile_bin" --version 2>/dev/null) && print_check 'Gestalt Mobile' "$value"
@@ -6121,8 +6194,9 @@ command_version() {
   done
   value=$(run_skills status version 2>/dev/null) || value='UNKNOWN (see gestalt skills status)'
   print_check 'Gestalt Skills' "$value"
-  if command -v codex >/dev/null 2>&1; then
-    value=$(codex --version 2>/dev/null) && print_check 'Codex CLI' "$value"
+  if codex_launcher=$(codex_component_path); then
+    value=$(invoke_codex_component "$codex_launcher" --version 2>/dev/null) && print_check 'Codex CLI' "$value"
+    print_check 'Codex launcher' "$codex_launcher"
   fi
   value=$(serena_versions serena 2>/dev/null || true)
   print_check 'Serena' "${value:-NOT INSTALLED (optional)}"
@@ -6550,9 +6624,11 @@ command_doctor() {
     failed=true
   fi
 
-  if command -v codex >/dev/null 2>&1; then
-    codex_version=$(codex --version 2>/dev/null || printf 'unreadable')
+  local codex_launcher
+  if codex_launcher=$(codex_component_path); then
+    codex_version=$(invoke_codex_component "$codex_launcher" --version 2>/dev/null || printf 'unreadable')
     print_check 'Codex CLI' "$codex_version"
+    print_check 'Codex launcher' "$codex_launcher"
   else
     print_check 'Codex CLI' 'MISSING'
     failed=true
@@ -6684,6 +6760,7 @@ GOAL
   case $command_name in
     install) command_install "$@" ;;
     agents) command_agents "$@" ;;
+    codex) command_codex "$@" ;;
     update) command_update "$@" ;;
     update-restart) command_update_restart "$@" ;;
     __update-restart-worker) command_update_restart_worker "$@" ;;

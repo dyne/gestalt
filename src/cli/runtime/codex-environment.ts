@@ -1,0 +1,16 @@
+import path from 'node:path';
+import type { Environment } from '../contracts.ts';
+
+/** Match the PATH and homes that Gestalt passes to interactive Codex. */
+export function codexLaunchEnvironment(environment: Environment, { codexHome, gestaltHome }: {
+  codexHome: string; gestaltHome: string;
+}): Environment {
+  const inherited = { ...environment };
+  const keys = Object.keys(inherited).filter(key => process.platform === 'win32' ? key.toUpperCase() === 'PATH' : key === 'PATH');
+  if (keys.length > 1) throw new Error('Ambiguous case aliases for PATH');
+  const operatorPath = keys[0] ? inherited[keys[0]] : undefined;
+  for (const key of keys) delete inherited[key];
+  return { ...inherited, CODEX_HOME: codexHome, GESTALT_HOME: gestaltHome,
+    PATH: [...(process.platform === 'win32' && environment.SystemRoot ? [path.join(environment.SystemRoot, 'System32/WindowsPowerShell/v1.0')] : []),
+      path.join(gestaltHome, 'bin'), path.join(codexHome, 'bin'), operatorPath].filter(Boolean).join(path.delimiter) };
+}

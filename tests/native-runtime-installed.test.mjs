@@ -193,7 +193,9 @@ async function trustInstalledFixtureHooks(t, f, codex, agents, workspace) {
   assert.equal(await readFile(launcher, 'utf8'), `#!/usr/bin/env node\nimport { pathToFileURL } from "node:url";\n\nprocess.env.GESTALT_HOME ||= ${JSON.stringify(path.join(f.root, 'Gestalt'))};\nprocess.env.CONTEXT_MODE_PLATFORM = "codex";\nawait import(pathToFileURL(${JSON.stringify(installed)}).href);\n`);
   const entries = Object.entries(expected.hooks).flatMap(([event, groups]) => groups.flatMap(group => group.hooks.map(hook =>
     ({ eventName: event[0].toLowerCase() + event.slice(1), sourcePath: hooksFile, command: hook.command }))));
-  assert.equal(entries.length, 6);
+  assert.deepEqual(entries.map(entry => entry.eventName).sort(), [
+    'postToolUse', 'preCompact', 'preToolUse', 'sessionStart', 'stop', 'subagentStart', 'userPromptSubmit',
+  ]);
   const query = async () => {
     const proxy = await appServer(t, f, codex.executable, f.environment, ['--stdio']);
     await proxy.request(1, 'initialize', { clientInfo: { name: 'native-runtime-fixture-trust', version: '1' }, capabilities: {} });

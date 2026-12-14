@@ -353,11 +353,14 @@ test('actual compiled CLI uses accepted Agents, fresh/resume native sessions and
   if (process.platform === 'win32' && fresh.status === 1 &&
       fresh.stderr.includes('windows unelevated restricted-token sandbox cannot enforce split filesystem read restrictions directly; refusing to run unsandboxed')) {
     // Older Windows backends must reject the installed profile before starting
-    // a turn. Still exercise real fresh/resume sessions on this standard account.
+    // a turn. Exercise fresh/resume with a test-only profile whose sole writable
+    // root is the Codex temp directory. The legacy backend grants a capability
+    // ACE to each writable root, including the workspace if it is writable.
     assert.equal(config.default_permissions, 'workspace-git');
     assert.equal(requests.length, 0, 'a refused sandbox must not reach the model');
     await evidence('actual-cli-workspace-git-refusal.json', { fresh, modelRequests: requests.length });
-    sessionPermissions = ['-c', 'default_permissions=":workspace"'];
+    sessionPermissions = ['-c', 'default_permissions="fixture-windows-temp"',
+      '-c', 'permissions.fixture-windows-temp.filesystem={":root"="read",":tmpdir"="write"}'];
     fresh = await managerCommand(f, ['cli', '--', ...sessionPermissions, ...freshArgs], observedEnvironment, 540000, 'workspace-fresh-command-boundary.json');
   }
   await evidence('actual-cli-fresh.json', { observedAt: new Date().toISOString(), platform: process.platform, fresh, sessionPermissions, syntheticModel: true, realModelAdoptionClaimed: false });

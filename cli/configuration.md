@@ -76,6 +76,19 @@ the session. To require MXC for one session on a compatible device, use
 `gestalt cli -- -c windows.sandbox=mxc`. See the
 [Windows sandbox guide](https://developers.openai.com/codex/windows/).
 
+On a Windows device that needs the elevated backend, you can explicitly opt
+into its required root reads for one session using the default `workspace-git`
+profile. Run this from PowerShell.
+
+```powershell
+gestalt cli -- -c windows.sandbox=elevated -c features.prefer_mxc=false -c 'permissions.workspace-git.filesystem.:root=read'
+```
+
+This grants broad filesystem read access, potentially including other drives,
+subject to the sandbox account's Windows permissions. The session keeps the
+profile's write limits and runs the normal sandbox check. Your saved profile
+retains its default root deny.
+
 The default filesystem rules for sandboxed Codex commands are:
 
 | Access | Paths |

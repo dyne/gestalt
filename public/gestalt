@@ -6568,7 +6568,8 @@ run_doctor_command() {
 run_codex_doctor() {
   # Session scratch forwarding is required for session launches, but is optional
   # for an operator's read-only diagnostics. Do not invent an owner or edit config.
-  CODEX_HOME="$codex_home" node --input-type=module - "${BASH_SOURCE[0]}" <<'NODE'
+  CODEX_HOME="$codex_home" GESTALT_HOME="$gestalt_home" PATH="$gestalt_home/bin:$codex_home/bin${PATH:+:$PATH}" \
+    node --input-type=module - "${BASH_SOURCE[0]}" "$1" <<'NODE'
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { spawn } from 'node:child_process';
@@ -6589,7 +6590,7 @@ try {
       args.push('-c', 'mcp_servers.' + name + '.env_vars=' + JSON.stringify(retained));
   }
 } catch { /* Native doctor owns reporting missing or malformed configuration. */ }
-const child = spawn('codex', args, {stdio: ['ignore', 'inherit', 'inherit']});
+const child = spawn(process.argv[3], args, {stdio: ['ignore', 'inherit', 'inherit']});
 child.once('error', () => {process.exitCode = 1;});
 child.once('close', code => {process.exitCode = code ?? 1;});
 NODE
@@ -6698,8 +6699,8 @@ command_doctor() {
   check_supervision_capability_coherence || failed=true
   run_doctor_command 'Optional skill collection' command_skills status || failed=true
 
-  if command -v codex >/dev/null 2>&1; then
-    run_doctor_command 'Codex doctor' run_codex_doctor || failed=true
+  if [[ -n $codex_launcher ]]; then
+    run_doctor_command 'Codex doctor' run_codex_doctor "$codex_launcher" || failed=true
   fi
 
   if [[ -n ${context_mode_runtime:-} && -f $context_mode_runtime/cli.bundle.mjs ]]; then

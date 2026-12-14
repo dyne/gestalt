@@ -1,6 +1,6 @@
 {
-  "acceptedCommit": "3ace4218f3aba2daa60f5366e9c4a96ee231f9c1",
-  "remoteCheckoutCommit": "3ace4218f3aba2daa60f5366e9c4a96ee231f9c1",
+  "acceptedCommit": "df88424a31d58f3d377f47141020b596fa558f15",
+  "remoteCheckoutCommit": "df88424a31d58f3d377f47141020b596fa558f15",
   "equivalenceScope": "Local and hosted checkouts use the same pinned commit and tree. This manifest binds all 15 Org scripts; the full dependency inventory is recorded separately.",
   "physicalModeMeaning": "Original local export observation only. Canonical checkout644/755 and local664/775 preserve exact Gitmode and executable bits; only the group-write umask delta is allowed and recorded. Real Org/storage guards remain unchanged.",
   "files": [
@@ -15,9 +15,9 @@
     {
       "path": "plugins/gestalt/skills/org-plan/scripts/org-plan-cli.mjs",
       "gitMode": "100644",
-      "blobOid": "c6be0ab49fd8d5c8178e05c0192f97dff1af7199",
+      "blobOid": "aa9e555c7a1c1bae2a6fdd3ca51ce4a647c2bbe5",
       "bytes": 8623,
-      "sha256": "ce2910274878b37e98bc458f532775187ed3e35a5226aac20babe00807b412d8",
+      "sha256": "55ee591841c03f4d22808d27409cb73017206640d79cdaca27e3edc40746a670",
       "physicalMode": "664"
     },
     {
@@ -87,17 +87,17 @@
     {
       "path": "plugins/gestalt/skills/org-plan/scripts/org-plan-profile-defaults.mjs",
       "gitMode": "100644",
-      "blobOid": "c38f2a5fd2e02269b37d3a471d40179d4226a1ed",
-      "bytes": 8983,
-      "sha256": "f910b0a58813105f0077f16d0f765f4d6d77ffd5c915d293d53f8c8f07e35886",
+      "blobOid": "f0ea5ec99bebb0d5231cedcab044bad1eb18b421",
+      "bytes": 8781,
+      "sha256": "3344958d2f5c5382adfbe02512c17863c569f6a7257f67bdff1d89a0c0da7eb1",
       "physicalMode": "664"
     },
     {
       "path": "plugins/gestalt/skills/org-plan/scripts/org-plan-profiles.mjs",
       "gitMode": "100644",
-      "blobOid": "2aa0771f0d78e6e3a4349d0f1f1952269f6f2888",
-      "bytes": 6867,
-      "sha256": "07c2963d1f72b3faff06b937c747c17d333fb3b1ffae0d10f045e0df6f040f4f",
+      "blobOid": "3cae6b25770359b45d5ac87b17aba9c651fa9ebf",
+      "bytes": 6953,
+      "sha256": "8d18a04f52173d3edc3ac5ab651da30df345d6caf2dc55a645797e1c26d06b97",
       "physicalMode": "664"
     },
     {
@@ -125,5 +125,5 @@
       "physicalMode": "664"
     }
   ],
-  "acceptedTree": "54c4700cd77063b96deadd0fdbbd29dd730d6082"
+  "acceptedTree": "49124c17b9adf57ade355fa221dd8b39084f3cb2"
 }

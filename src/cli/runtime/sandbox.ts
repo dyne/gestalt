@@ -59,13 +59,14 @@ export async function probeSandbox(context: DiagnosticContext): Promise<SandboxR
   // and then erase it on a PID/group/deadline guess.
   if (Object.hasOwn(context.invocation.environment, 'GESTALT_SESSION_TMP_CONTEXT') || Object.hasOwn(process.env, 'GESTALT_SESSION_TMP_CONTEXT'))
     return { ...base, ready: false, reason: 'sandbox-check-unavailable', diagnostic: 'An inherited session temporary owner is active. Run gestalt doctor from a native host shell to probe an isolated Codex home without changing session leases.' };
-  if (!await context.commands.resolve('codex')) return { ...base, ready: false, reason: 'codex-not-found' };
+  const codex = await context.resolveCodex();
+  if (!codex) return { ...base, ready: false, reason: 'codex-not-found' };
   const directory = path.join(tmpdir(), 'gestalt-sandbox-doctor-' + randomUUID());
   let created = false, released = false;
   try {
     const storage = await NativePrivateStorage.open(directory, context.paths.unixProbe); created = true;
-    const environment = { ...diagnosticEnvironment(context.invocation.environment), CODEX_HOME: storage.root };
-    const result = await context.commands.capture('codex', ['-c', 'default_permissions=":read-only"', 'sandbox', '--', process.execPath, '-e', 'process.exit(0)'], environment, 65536, 10000);
+    const environment = { ...diagnosticEnvironment(context.codexEnvironment()), CODEX_HOME: storage.root };
+    const result = await context.commands.capture(codex, ['-c', 'default_permissions=":read-only"', 'sandbox', '--', process.execPath, '-e', 'process.exit(0)'], environment, 65536, 10000);
     released = result.claim.kind === 'released';
     const ready = result.status === 0 && (released || process.platform === 'darwin');
     return { ...base, ready, reason: ready ? 'ready' : 'sandbox-startup-failed',

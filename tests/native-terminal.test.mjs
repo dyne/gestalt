@@ -87,7 +87,7 @@ test('Windows owned console shares its caller console and delivers native arrow 
     Add-Type -Namespace GestaltTest -Name Console -MemberDefinition '
       [DllImport("kernel32.dll")]
       public static extern uint GetConsoleProcessList(uint[] processes, uint count);'
-    $processes = [uint[]]::new(128)
+    $processes = [uint32[]]::new(128)
     if ([GestaltTest.Console]::GetConsoleProcessList($processes, $processes.Length) -eq 0 -or
         $processes -notcontains [uint32]$env:GESTALT_TEST_CONSOLE_PARENT) { exit 71 }
     if ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected -or [Console]::IsErrorRedirected) { exit 72 }

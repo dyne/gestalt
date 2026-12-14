@@ -339,6 +339,9 @@ test('actual compiled CLI uses accepted Agents, fresh/resume native sessions and
   const workspace = path.join(f.root, 'workspace'), config = parse(before.toString());
   config.model = 'fixture'; config.model_provider = 'fixture'; config.model_providers = { fixture: { name: 'fixture', base_url: `http://127.0.0.1:${model.address().port}/v1`, wire_api: 'responses', requires_openai_auth: false } };
   config.projects = { [workspace]: { trust_level: 'trusted' } }; config.features = { ...config.features, hooks: true, tool_search: false };
+  // The standard-user test uses the real legacy sandbox on Codex versions
+  // predating automatic MXC selection.
+  if (process.platform === 'win32') config.windows = { ...config.windows, sandbox: 'unelevated' };
   await f.storage.replaceFile(path.join(f.root, 'Codex/config.toml'), Buffer.from(stringify(config)));
   const profile = await trustInstalledFixtureHooks(t, f, codex, agents, workspace);
   f.retain(); // preserve v2 logical/physical associations even on an assertion failure

@@ -296,7 +296,8 @@ if (process.platform !== 'win32') test('actual compiled Unix Bash replaces its p
   assert.deepEqual(readable.stdout, replacement);
   for (const home of [f.codex, f.gestalt]) await assert.rejects(stat(home), { code: 'ENOENT' });
 
-  const installed = await f.run('compiled-unix-standalone-update', process.execPath, [f.manager, 'update', 'gestalt'],
+  const installed = await f.run('compiled-unix-standalone-update', 'bash',
+    ['-c', 'umask 002; exec "$@"', '--', process.execPath, f.manager, 'update', 'gestalt'],
     { GESTALT_INSTALL_BASE_URL: pathToFileURL(f.release).href });
   assert.equal((installed.stderr.match(/checking for a manager update/g) ?? []).length, 1);
   assert.match(installed.stderr, /continuing update with the newly installed manager/);
@@ -334,7 +335,21 @@ if (process.platform !== 'win32') test('actual compiled Unix Bash replaces its p
   assert.equal(prepared.platform, process.platform); assert.equal(prepared.arch, process.arch); assert.equal(prepared.nodeModulesAbi, process.versions.modules);
   const org = await f.run('installed-org-help', path.join(f.codex, 'bin/org-plan'), ['--help']);
   assert.match(org.stdout.toString(), /org-plan/i);
+  const directoryModes = new Map();
+  for (const name of ['agents', 'bin', 'lib', 'lib/gestalt-org-plan', 'lib/gestalt-org-plan/bundles']) {
+    const directory = path.join(f.codex, name);
+    const mode = (await stat(directory)).mode & 0o777;
+    assert.equal(mode & 0o022, 0);
+    await chmod(directory, mode | 0o022);
+    directoryModes.set(directory, mode);
+  }
+  const customProfile = path.join(f.codex, 'agents', 'custom.toml');
+  await writeFile(customProfile, 'model="custom"\n', { mode: 0o640 });
   await f.run('compiled-unix-agents-repeat-offline', process.execPath, [f.manager, 'agents', 'update'], { npm_config_offline: 'true' });
+  for (const [directory, mode] of directoryModes)
+    assert.equal((await stat(directory)).mode & 0o777, mode, directory);
+  assert.equal(await readFile(customProfile, 'utf8'), 'model="custom"\n');
+  assert.equal((await stat(customProfile)).mode & 0o777, 0o640);
   assert.deepEqual(await snapshot(), before);
   for (const item of f.agents.files) assert.equal(digest(await readFile(path.join(f.localAgents, item.relative))), item.sha256, item.relative);
   const edges = (await readFile(f.trace, 'utf8')).trim().split('\n').map(line => JSON.parse(line));

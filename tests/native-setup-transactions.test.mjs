@@ -740,17 +740,18 @@ if (process.platform !== 'win32') {
     });
   }
 
-  for (const selected of ['codex', 'gestalt']) test(`public Unix Bash refuses unsafe existing ${selected} home with a selected native owner`, { timeout: 30_000 }, async t => {
+  for (const selected of ['codex', 'gestalt']) test(`public Unix Bash refuses a ${selected} home redirected to the user home`, { timeout: 30_000 }, async t => {
     const f = await fixture(t, custom, { publicUnix: true });
     const market = path.join(f.codex, '.tmp/marketplaces/dyne-gestalt-agents');
     await mkdir(path.dirname(market), { recursive: true, mode: 0o700 });
     await symlink(f.ownerRoot, market, 'dir');
     await chmod(f[selected], 0o755);
+    const alias = path.join(f.home, 'redirected home');
+    await symlink(f.home, alias, 'dir');
     const before = await captureCopyTree(f.home);
-    const result = await f.run(['agents', 'update']);
+    const result = await f.run(['agents', 'update'], { [selected === 'codex' ? 'CODEX_HOME' : 'GESTALT_HOME']: alias + '/' });
     assert.equal(result.status, 1, result.stderr);
-    assert.match(result.stderr, /native Agents setup requires a directory private to its owner/);
-    assert.ok(result.stderr.includes(f[selected]));
+    assert.match(result.stderr, /must be separate managed directories outside HOME itself/);
     assert.equal(await exists(f.log), false);
     assert.equal((await stat(f[selected])).mode & 0o777, 0o755);
     assert.deepEqual(await captureCopyTree(f.home), before);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -37,7 +37,12 @@ record_update() {
   [[ \${GESTALT_TEST_UPDATE_FAIL:-} != "$1" ]] || return 42
 }
 update_manager() { record_update manager; }
-run_marketplace_setup() { record_update "agents:$1:$2"; }
+run_marketplace_setup() {
+  if [[ \${GESTALT_TEST_CHECK_AGENT_CODEX:-} == 1 ]]; then
+    [[ $(codex --version) == 'user Codex --version' ]] || return 1
+  fi
+  record_update "agents:$1:$2"
+}
 command_skills() { [[ $1 == update ]]; record_update "skills:$1"; }
 install_mobile() { record_update mobile; }
 command_doctor() {
@@ -85,6 +90,8 @@ test('npm Codex updates in the Gestalt home and Mobile uses the updated launcher
   const systemPackage = join(f.root, 'system/lib/node_modules/@openai/codex');
   const bin = join(f.root, 'bin');
   const manifest = '{"name":"@openai/codex","bin":{"codex":"bin/codex.js"}}';
+  await mkdir(f.env.CODEX_HOME, { mode: 0o755 });
+  await chmod(f.home, 0o775);
   const systemCodex = '#!/bin/sh\nprintf "system updater must not run\\n" >&2\nexit 42\n';
   await mkdir(join(systemPackage, 'bin'), { recursive: true });
   await writeFile(join(systemPackage, 'package.json'), manifest);
@@ -108,21 +115,23 @@ record=$GESTALT_TEST_UPDATE_LOG
 printf 'npm:codex\\n' >> "$record"
 `, { mode: 0o755 });
   const extra = { npm_config_global: 'true', NPM_CONFIG_PREFIX: join(f.root, 'system') };
-  const update = await f.run(['update', 'codex'], extra);
-  assert.equal(update.stdout.trim(), 'user Codex --version');
+  const update = await f.run(['update'], { ...extra, GESTALT_TEST_CHECK_AGENT_CODEX: '1' });
+  assert.match(update.stderr, /update complete/);
+  for (const home of [f.env.CODEX_HOME, f.home]) assert.equal((await stat(home)).mode & 0o777, 0o700);
+  assert.equal((await f.run(['update', 'codex'], extra)).stdout.trim(), 'user Codex --version');
   assert.equal((await f.run(['codex', 'update'], extra)).stdout.trim(), 'user Codex --version');
-  assert.match((await f.run(['update'], extra)).stderr, /update complete/);
   assert.equal((await f.run(['codex', 'version'])).stdout.trim(), 'user Codex --version');
   assert.deepEqual(await f.operations(), [
-    'npm:codex', 'npm:codex', 'manager', 'npm:codex', 'skills:update', 'agents:upgrade:false', 'mobile', 'serena',
+    'manager', 'npm:codex', 'skills:update', 'agents:upgrade:false', 'mobile', 'serena', 'npm:codex', 'npm:codex',
   ]);
   assert.equal(await readFile(join(systemPackage, 'bin/codex.js'), 'utf8'), systemCodex);
 
   const mobile = join(f.home, 'mobile/node_modules/.bin/gestalt-mobile');
   await mkdir(resolve(mobile, '..'), { recursive: true });
   await writeFile(mobile, '#!/bin/sh\nexec codex --version\n', { mode: 0o755 });
-  const { stdout } = await exec('bash', ['public/gestalt', 'mobile', '--cwd', f.root], { env: f.env, timeout: 15_000 });
+  const { stdout, stderr } = await exec('bash', ['public/gestalt', 'mobile', '--cwd', f.root], { env: f.env, timeout: 15_000 });
   assert.equal(stdout.trim(), 'user Codex --version');
+  assert.ok(stderr.includes('Codex launcher ' + join(f.home, 'codex-cli/node_modules/.bin/codex')));
 });
 
 async function reloadFixture(t, current = false) {

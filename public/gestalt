@@ -4160,10 +4160,8 @@ agents_setup_uses_node() {
 }
 
 prepare_agents_homes() {
-  local native_owner=false
-  if agents_setup_uses_node; then native_owner=true; fi
-  node - "$codex_home" "$gestalt_home" "$native_owner" <<'NODE'
-const { accessSync, constants, mkdirSync, realpathSync, statSync } = require('node:fs');
+  node - "$codex_home" "$gestalt_home" <<'NODE'
+const { accessSync, closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, realpathSync } = require('node:fs');
 const { basename, dirname, isAbsolute, join, relative, sep } = require('node:path');
 function canonical(path) {
   try { return realpathSync(path); }
@@ -4173,12 +4171,12 @@ function canonical(path) {
   }
 }
 function read(path) {
-  try { return statSync(path); }
+  try { return lstatSync(path); }
   catch (error) { if (error.code === 'ENOENT') return null; throw error; }
 }
 try {
-  const [selectedCodex, selectedGestalt, nativeOwner] = process.argv.slice(2);
-  const [codex, gestalt] = [selectedCodex, selectedGestalt].map(canonical);
+  const roots = process.argv.slice(2).map(canonical);
+  const [codex, gestalt] = roots;
   const within = (root, path) => {
     const rest = relative(root, path);
     return !isAbsolute(rest) && rest !== '..' && !rest.startsWith('..' + sep);
@@ -4187,16 +4185,29 @@ try {
   if (within(codex, gestalt) || within(gestalt, codex) || [codex, gestalt].some(path => within(path, home)))
     throw new Error('CODEX_HOME and GESTALT_HOME must be separate managed directories outside HOME itself');
   const missing = [];
-  for (const path of [codex, gestalt]) {
+  const repairs = [];
+  for (const path of roots) {
     const info = read(path);
     if (!info) { missing.push(path); continue; }
     try {
       if (!info.isDirectory()) throw new Error('expected a directory');
       accessSync(path, constants.W_OK | constants.X_OK);
     } catch { throw new Error('managed directory is not writable: ' + path); }
-    if (nativeOwner === 'true' && (info.uid !== process.getuid() || (info.mode & 0o077) !== 0))
-      throw new Error('native Agents setup requires a directory private to its owner: ' + path + '; select private managed homes before retrying');
+    if (info.uid !== process.getuid())
+      throw new Error('managed directory must be owned by the current user: ' + path);
+    if ((info.mode & 0o077) !== 0) repairs.push({ path, info });
   }
+  for (const { path, info } of repairs) {
+    const fd = openSync(path, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+    try {
+      const current = fstatSync(fd);
+      if (current.dev !== info.dev || current.ino !== info.ino || current.uid !== process.getuid())
+        throw new Error('managed directory changed during permissions check: ' + path);
+      fchmodSync(fd, 0o700);
+    } finally { closeSync(fd); }
+    console.error('gestalt: set managed directory permissions to 0700: ' + path);
+  }
+  process.umask(0o077);
   for (const path of missing) mkdirSync(path, { recursive: true, mode: 0o700 });
 } catch (error) { console.error('gestalt: ' + error.message); process.exitCode = 1; }
 NODE
@@ -4545,8 +4556,8 @@ command_update() {
       ;;
     all | gestalt)
       update_manager
-      if [[ $update_component == all ]]; then codex_component update optional; fi
       prepare_agents_homes
+      if [[ $update_component == all ]]; then codex_component update optional; fi
       retire_managed_xerj
       command_skills update
       run_marketplace_setup upgrade "$include_extra_skills"
@@ -5914,6 +5925,7 @@ prepare_codex_approval_launcher() {
   done
   native_codex=$(PATH="$native_path" command -v codex) || die 'native Codex executable is missing'
   [[ $native_codex == /* && -x $native_codex ]] || die 'native Codex executable must have an absolute path'
+  log "Codex launcher $native_codex"
   (umask 077; mkdir -p -- "$gestalt_home/run")
   launcher_root=$(mktemp -d "$gestalt_home/run/codex-approval.XXXXXXXX")
   codex_approval_launcher=$launcher_root/bin

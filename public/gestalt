@@ -887,7 +887,7 @@ Commands:
 Update components (also accepted as --component COMPONENT):
   all                       Gestalt core, Codex, and installed Serena and Playwright (default).
   gestalt                   Manager, Agents, Mobile, and context-mode runtime.
-  codex                     Update the selected Codex through its own updater.
+  codex                     Update Codex in the Gestalt home for npm, or use its own updater.
   mobile                    Gestalt Mobile package only.
   serena                    Latest stable Serena and its private uv/Python tooling.
   playwright                Stable Playwright MCP package; Chrome is externally maintained.
@@ -2959,6 +2959,7 @@ load_paths() {
   mobile_version=${GESTALT_MOBILE_VERSION:-latest}
   mobile_root=$gestalt_home/mobile
   mobile_bin=$mobile_root/node_modules/.bin/gestalt-mobile
+  codex_npm_bin=$gestalt_home/codex-cli/node_modules/.bin
   user_skills_root=$HOME/.agents/skills
   managed_skills_root=$gestalt_home/.agents/skills
   codex_skills_root=$codex_home/skills
@@ -2973,6 +2974,7 @@ load_paths() {
   validate_managed_path 'managed skills root' "$managed_skills_root"
   validate_managed_path 'Codex skills root' "$codex_skills_root"
   validate_managed_path 'skill profiles root' "$skill_profiles_root"
+  select_managed_npm_codex
 }
 
 # Keep the transaction in this standalone wrapper: installed managers have no
@@ -4795,7 +4797,7 @@ strip_separator() {
 launch_cli_with_capabilities() {
   CODEX_HOME="$codex_home" GESTALT_HOME="$gestalt_home" \
     GESTALT_MANAGER_BIN="$manager_target" GESTALT_STARTUP_DIAGNOSTICS_DONE=1 \
-    PATH="$gestalt_home/bin:$codex_home/bin:$PATH" \
+    PATH="$(codex_launch_path)" \
     exec node --input-type=module - "$@" 3<&0 <<'NODE'
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
@@ -5894,7 +5896,7 @@ command_cli_owned() {
   case ${forwarded_args[0]:-} in
     -h | --help | -V | --version | help | login | logout | plugin | mcp | doctor | features | completion)
       exec env CODEX_HOME="$codex_home" GESTALT_HOME="$gestalt_home" \
-        GESTALT_STARTUP_DIAGNOSTICS_DONE=1 PATH="$gestalt_home/bin:$codex_home/bin:$PATH" \
+        GESTALT_STARTUP_DIAGNOSTICS_DONE=1 PATH="$(codex_launch_path)" \
         codex "${forwarded_args[@]}" ;;
   esac
   launch_cli_with_capabilities "${forwarded_args[@]}"
@@ -6103,7 +6105,7 @@ command_mobile() {
     GESTALT_MOBILE_PID="$$" \
     GESTALT_MOBILE_RESTART_STATE="$mobile_restart_state" \
     GESTALT_STARTUP_DIAGNOSTICS_DONE=1 \
-    PATH="$codex_approval_launcher:$gestalt_home/bin:$codex_home/bin:$PATH" \
+    PATH="$codex_approval_launcher:$(codex_launch_path)" \
     "$mobile_bin" "${forwarded_args[@]}"
 }
 
@@ -6113,16 +6115,69 @@ print_check() {
   printf '%-24s %s\n' "$label" "$status"
 }
 
+select_managed_npm_codex() {
+  local inherited=${PATH:-}
+  if [[ -x $codex_npm_bin/codex && ${inherited%%:*} != "$codex_npm_bin" ]]; then
+    export PATH="$codex_npm_bin${PATH:+:$PATH}"
+  fi
+}
+
+codex_launch_path() {
+  local inherited=${PATH:-}
+  if [[ -x $codex_npm_bin/codex ]]; then
+    if [[ ${inherited%%:*} == "$codex_npm_bin" ]]; then
+      inherited=${inherited#"$codex_npm_bin"}
+      inherited=${inherited#:}
+    fi
+    printf '%s:' "$codex_npm_bin"
+  fi
+  printf '%s' "$gestalt_home/bin:$codex_home/bin${inherited:+:$inherited}"
+}
+
 codex_component_path() {
-  PATH="$gestalt_home/bin:$codex_home/bin${PATH:+:$PATH}" type -P codex
+  PATH="$(codex_launch_path)" type -P codex
 }
 
 invoke_codex_component() (
   local executable=$1
   shift
   unset CODEX_MANAGED_BY_VITE_PLUS CODEX_MANAGED_BY_PNPM CODEX_MANAGED_BY_NPM CODEX_MANAGED_BY_BUN
-  CODEX_HOME="$codex_home" GESTALT_HOME="$gestalt_home" PATH="$gestalt_home/bin:$codex_home/bin${PATH:+:$PATH}" \
+  CODEX_HOME="$codex_home" GESTALT_HOME="$gestalt_home" PATH="$(codex_launch_path)" \
     exec "$executable" "$@"
+)
+
+is_npm_codex() {
+  local entry=$1
+  case $entry in
+    */.bun/*|*/.pnpm/*|*/pnpm-global/*|*/.vite-plus/*) return 1 ;;
+    */node_modules/@openai/codex/bin/codex.js)
+      node -e 'const fs = require("node:fs");
+        const manifest = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+        process.exit(manifest.name === "@openai/codex" && manifest.bin?.codex === "bin/codex.js" ? 0 : 1);' \
+        "${entry%/bin/codex.js}/package.json" ;;
+    *) return 1 ;;
+  esac
+}
+
+install_npm_codex() (
+  local prefix=$gestalt_home/codex-cli key lock
+  require_command npm
+  umask 077
+  [[ ! -L $prefix ]] || die "refusing redirected Codex npm prefix: $prefix"
+  mkdir -p -- "$prefix" || return
+  lock=$prefix/.install.lock
+  (set -o noclobber; : > "$lock") || die "could not acquire Codex npm install lock: $lock"
+  trap 'rm -f -- "$lock"' EXIT
+  shopt -s nocasematch
+  while IFS= read -r key; do
+    case $key in
+      npm_config_global|npm_config_prefix|npm_config_location|npm_config_workspace|npm_config_workspaces|npm_config_include_workspace_root)
+        unset "$key" ;;
+    esac
+  done < <(compgen -e)
+  cd -- "$HOME" || return
+  log "installing @openai/codex under $prefix"
+  npm install --no-global --workspaces=false --prefix "$prefix" --include=optional --no-audit --no-fund --save-exact @openai/codex@latest
 )
 
 codex_component_unavailable() {
@@ -6147,11 +6202,20 @@ codex_component() {
   if [[ $action == update ]]; then
     entry=$(node -p 'require("node:fs").realpathSync(process.argv[1])' "$selected") ||
       die "could not resolve Codex launcher $selected"
-    case "$selected:$entry" in
-      */_npx/*|*/node_modules/.bin/*)
-        codex_component_unavailable "$mode" "Codex was selected from a project or npm exec cache at $selected; update that dependency or select a global Codex installation"
-        return ;;
-    esac
+    if [[ $selected != "$codex_npm_bin/codex" ]]; then
+      case "$selected:$entry" in
+        */_npx/*|*/node_modules/.bin/*)
+          codex_component_unavailable "$mode" "Codex was selected from a project or npm exec cache at $selected; update that dependency or select a global Codex installation"
+          return ;;
+      esac
+    fi
+    if is_npm_codex "$entry"; then
+      install_npm_codex || die 'Codex npm install failed'
+      [[ -x $codex_npm_bin/codex ]] || die 'npm completed but the managed Codex launcher is missing'
+      select_managed_npm_codex
+      command_codex version
+      return
+    fi
   fi
   if ! help=$(invoke_codex_component "$selected" --help); then
     codex_component_unavailable "$mode" "could not read help from $selected"
@@ -6567,7 +6631,7 @@ run_doctor_command() {
 run_codex_doctor() {
   # Session scratch forwarding is required for session launches, but is optional
   # for an operator's read-only diagnostics. Do not invent an owner or edit config.
-  CODEX_HOME="$codex_home" GESTALT_HOME="$gestalt_home" PATH="$gestalt_home/bin:$codex_home/bin${PATH:+:$PATH}" \
+  CODEX_HOME="$codex_home" GESTALT_HOME="$gestalt_home" PATH="$(codex_launch_path)" \
     node --input-type=module - "${BASH_SOURCE[0]}" "$1" <<'NODE'
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';

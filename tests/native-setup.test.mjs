@@ -465,6 +465,67 @@ test("Codex update uses the launcher's own updater and guards unsupported and np
   await assert.rejects(maintainCodex(context, 'update'), /npm exec cache/);
   assert.deepEqual(calls, []);
 });
+
+test('npm Codex updates its private prefix and the next invocation selects it', async t => {
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), 'gestalt update npm Codex ')));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const paths = { userHome: root, codexHome: path.join(root, 'Codex'), gestaltHome: path.join(root, 'Gestalt') };
+  const system = path.join(root, 'system');
+  const systemBin = path.join(system, 'bin');
+  const prefix = path.join(paths.gestaltHome, 'codex-cli');
+  const managedBin = path.join(prefix, 'node_modules', '.bin');
+  const windows = process.platform === 'win32';
+  const codexName = windows ? 'codex.cmd' : 'codex';
+  const npm = path.join(systemBin, windows ? 'npm.exe' : 'npm');
+  async function launcher(bin, packageRoot) {
+    const entry = path.join(packageRoot, 'bin', 'codex.js');
+    await mkdir(path.dirname(entry), { recursive: true });
+    await mkdir(bin, { recursive: true });
+    await writeFile(path.join(packageRoot, 'package.json'), '{"name":"@openai/codex","bin":{"codex":"bin/codex.js"}}');
+    await writeFile(entry, '#!/usr/bin/env node\n', { mode: 0o700 });
+    if (windows) {
+      const relative = path.relative(bin, entry);
+      await writeFile(path.join(bin, codexName), [
+        '@ECHO off', 'GOTO start', ':find_dp0', 'SET dp0=%~dp0', 'EXIT /b', ':start', 'SETLOCAL',
+        'CALL :find_dp0', '', 'IF EXIST "%dp0%\\node.exe" (', '  SET "_prog=%dp0%\\node.exe"',
+        ') ELSE (', '  SET "_prog=node"', '  SET PATHEXT=%PATHEXT:;.JS;=;%', ')', '',
+        `endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\${relative}" %*`, '',
+      ].join('\r\n'));
+    } else await symlink(entry, path.join(bin, codexName));
+  }
+  await launcher(systemBin, path.join(system, 'node_modules', '@openai', 'codex'));
+  await writeFile(npm, '', { mode: 0o700 });
+  const calls = [];
+  const environment = { PATH: systemBin, NPM_CONFIG_GLOBAL: 'true', npm_config_prefix: system };
+  const context = {
+    paths, environment, invocation: { cwd: root }, log: async () => {},
+    check() {}, listen: () => () => {}, canRollback: () => true,
+    storage: async directory => {
+      assert.equal(directory, prefix);
+      return { root: prefix, acquireLock: async () => ({ release: async () => {} }) };
+    },
+    run: async (target, argv, options) => {
+      calls.push({ target, argv });
+      if (target === npm) {
+        assert.equal(options.cwd, root);
+        assert.equal(options.environment.NPM_CONFIG_GLOBAL, undefined);
+        assert.equal(options.environment.npm_config_prefix, undefined);
+        assert.equal(argv[argv.indexOf('--prefix') + 1], prefix);
+        assert.ok(argv.includes('--no-global'));
+        assert.equal(argv.at(-1), '@openai/codex@latest');
+        if (calls.length === 1) await launcher(managedBin, path.join(prefix, 'node_modules', '@openai', 'codex'));
+      }
+    },
+  };
+  await maintainCodex(context, 'update');
+  await maintainCodex(context, 'update');
+  await maintainCodex(context, 'version');
+  assert.deepEqual(calls.map(call => call.target), [
+    npm, path.join(managedBin, codexName), npm, path.join(managedBin, codexName),
+    windows ? path.join(managedBin, codexName) : path.join(prefix, 'node_modules', '@openai', 'codex', 'bin', 'codex.js'),
+  ]);
+  assert.ok(calls.filter(call => call.target !== npm).every(call => call.argv.length === 1 && call.argv[0] === '--version'));
+});
 for (const present of [false, true]) test(`native setup policy Windows all omits deferred operations with retained components=${present}`, async t => {
   assert.equal(mobileHostSupport('win32').supported, false);
   const f = await selectionPolicyFixture(t, present);

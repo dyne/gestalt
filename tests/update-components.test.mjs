@@ -17,6 +17,10 @@ async function fixture(t, installed = true) {
   const home = join(root, 'managed');
   const log = join(root, 'operations');
   const manager = join(root, 'gestalt');
+  const bin = join(root, 'bin');
+  await mkdir(bin);
+  // Keep the host's Codex out of orchestration fixtures.
+  await writeFile(join(bin, 'codex'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
   await mkdir(join(home, 'run'), { recursive: true });
   if (installed) {
     await mkdir(join(home, 'serena'));
@@ -58,6 +62,8 @@ main "$@"
 `), { mode: 0o755 });
   const env = {
     ...process.env,
+    HOME: root,
+    PATH: [bin, process.env.PATH].join(':'),
     CODEX_HOME: join(root, 'codex'),
     GESTALT_HOME: home,
     GESTALT_TEST_UPDATE_LOG: log,
@@ -73,6 +79,51 @@ main "$@"
   });
   return { root, home, log, manager, env, run, operations };
 }
+
+test('npm Codex updates in the Gestalt home and Mobile uses the updated launcher', async t => {
+  const f = await fixture(t);
+  const systemPackage = join(f.root, 'system/lib/node_modules/@openai/codex');
+  const bin = join(f.root, 'bin');
+  const manifest = '{"name":"@openai/codex","bin":{"codex":"bin/codex.js"}}';
+  const systemCodex = '#!/bin/sh\nprintf "system updater must not run\\n" >&2\nexit 42\n';
+  await mkdir(join(systemPackage, 'bin'), { recursive: true });
+  await writeFile(join(systemPackage, 'package.json'), manifest);
+  await writeFile(join(systemPackage, 'bin/codex.js'), systemCodex, { mode: 0o555 });
+  await rm(join(bin, 'codex'));
+  await symlink(join(systemPackage, 'bin/codex.js'), join(bin, 'codex'));
+  await writeFile(join(bin, 'npm'), `#!/usr/bin/env bash
+set -eu
+[[ $1 == install && $2 == --no-global && $3 == --workspaces=false && $4 == --prefix ]]
+[[ \${npm_config_global-unset} == unset && \${NPM_CONFIG_PREFIX-unset} == unset ]]
+[[ \${!#} == @openai/codex@latest ]]
+[[ $5 == "$GESTALT_HOME/codex-cli" && $PWD == "$HOME" ]]
+modules=$5/node_modules
+package=$modules/@openai/codex
+mkdir -p "$modules/.bin" "$package/bin"
+printf '%s\\n' '${manifest}' > "$package/package.json"
+printf '#!/bin/sh\\nprintf "user Codex %%s\\\\n" "$1"\\n' > "$package/bin/codex.js"
+chmod 755 "$package/bin/codex.js"
+ln -sf ../@openai/codex/bin/codex.js "$modules/.bin/codex"
+record=$GESTALT_TEST_UPDATE_LOG
+printf 'npm:codex\\n' >> "$record"
+`, { mode: 0o755 });
+  const extra = { npm_config_global: 'true', NPM_CONFIG_PREFIX: join(f.root, 'system') };
+  const update = await f.run(['update', 'codex'], extra);
+  assert.equal(update.stdout.trim(), 'user Codex --version');
+  assert.equal((await f.run(['codex', 'update'], extra)).stdout.trim(), 'user Codex --version');
+  assert.match((await f.run(['update'], extra)).stderr, /update complete/);
+  assert.equal((await f.run(['codex', 'version'])).stdout.trim(), 'user Codex --version');
+  assert.deepEqual(await f.operations(), [
+    'npm:codex', 'npm:codex', 'manager', 'npm:codex', 'skills:update', 'agents:upgrade:false', 'mobile', 'serena',
+  ]);
+  assert.equal(await readFile(join(systemPackage, 'bin/codex.js'), 'utf8'), systemCodex);
+
+  const mobile = join(f.home, 'mobile/node_modules/.bin/gestalt-mobile');
+  await mkdir(resolve(mobile, '..'), { recursive: true });
+  await writeFile(mobile, '#!/bin/sh\nexec codex --version\n', { mode: 0o755 });
+  const { stdout } = await exec('bash', ['public/gestalt', 'mobile', '--cwd', f.root], { env: f.env, timeout: 15_000 });
+  assert.equal(stdout.trim(), 'user Codex --version');
+});
 
 async function reloadFixture(t, current = false) {
   const f = await fixture(t);

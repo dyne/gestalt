@@ -9,6 +9,7 @@ import { NativePaths, validateNativePath } from '../platform/paths.ts';
 import { assertStableParents } from '../platform/namespace.ts';
 import { NativePrivateStorage } from '../platform/storage.ts';
 import { WindowsStorageAclError, windowsSystem, type WindowsReadHelper } from '../platform/windows-system.ts';
+import { codexLaunchEnvironment } from '../runtime/codex-environment.ts';
 import { borrowSetupScratch, releaseSetupScratch } from './scratch-context.mjs';
 
 export class CommandFailure extends Error {
@@ -89,7 +90,7 @@ export class SetupContext {
         return this.requireOwnership();
       };
     }
-    this.environment = { ...invocation.environment, CODEX_HOME: paths.codexHome, GESTALT_HOME: paths.gestaltHome };
+    this.environment = codexLaunchEnvironment(invocation.environment, paths);
   }
   async log(message: string): Promise<void> { await this.streams.stderr(Buffer.from(`gestalt: ${message}\n`)); }
   canRollback(): boolean { return this.unsafeStatus === 0 && this.unknownOwnership.length === 0 && this.active.size === 0; }

@@ -373,11 +373,12 @@ the Gestalt session's PATH. On Windows, version reporting can use the npm
 package manifest. Run `gestalt codex version` to execute that launcher, or
 `gestalt codex doctor` for Codex's own installation and update checks.
 
-`gestalt codex update` and `gestalt update codex` delegate to the selected
-Codex CLI's built-in updater. The default `gestalt update` also asks Codex to
-update. Upgrade older Codex builds through their installation method if they
-lack the updater. For a project dependency or npm exec cache, update the
-dependency or select your global installation first.
+`gestalt codex update`, `gestalt update codex`, and the default `gestalt update`
+install or update npm-managed Codex under `$GESTALT_HOME/codex-cli`. Gestalt and
+Mobile use that user-owned copy on subsequent launches. Standalone `codex` in
+your shell still follows your PATH. Other installations use the selected Codex
+CLI's built-in updater when available. For a project dependency or npm exec
+cache, update the dependency or select a regular installation first.
 
 A fresh default install records the full Git commit of the latest stable
 Gestalt Agents release in Codex's marketplace configuration on all platforms.

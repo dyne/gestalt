@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -56,6 +56,20 @@ for arg do
   printf '|%s' "$arg" >> "$FIXTURE_LOG"
 done
 printf '\\n' >> "$FIXTURE_LOG"
+if [[ \${FIXTURE_CHECK_NATIVE_DIRECTORIES:-} == 1 ]]; then
+  node - "$CODEX_HOME" <<'NODE'
+const { statSync } = require('node:fs');
+const { join } = require('node:path');
+for (const name of ['bin', 'lib', 'lib/gestalt-org-plan', 'lib/gestalt-org-plan/bundles', 'agents']) {
+  const path = join(process.argv[2], name);
+  if ((statSync(path).mode & 0o022) !== 0) {
+    console.error('gestalt-setup: managed directory must be writable only by its owner: ' + path);
+    process.exit(1);
+  }
+}
+NODE
+  [[ $(umask) == 0022 ]]
+fi
 if [[ \${FIXTURE_SETUP_GATES:-} == 1 ]]; then
   [[ -d $CODEX_HOME/.gestalt-manager-setup.lock ]] || exit 11
   mkdir -- "$CODEX_HOME/.gestalt-setup.lock" "$GESTALT_HOME/.gestalt-setup.lock" || exit 12
@@ -81,7 +95,7 @@ node "$FIXTURE_CONFIGURATOR" --codex-home "$CODEX_HOME" --gestalt-home "$GESTALT
 `);
   const script = join(root, 'manager-setup.sh');
   await writeFile(script, `set -Eeuo pipefail
-umask 022
+umask "\${FIXTURE_UMASK:-022}"
 log() { printf '%s\\n' "$*" >&2; }
 cp() {
   if [[ \${FIXTURE_FAIL_SNAPSHOT:-} == 1 && \${!#} == */.gestalt-setup.*/config.toml ]]; then
@@ -287,12 +301,43 @@ test('marketplace refresh to a native owner repairs home modes and completes del
   const f = await fixture(t);
   await chmod(f.codex, 0o755);
   await chmod(f.managed, 0o755);
-  const result = await f.run({ FIXTURE_REFRESH_PORTABLE: '1', FIXTURE_SETUP_MODE: 'upgrade', FIXTURE_SETUP_GATES: '1' });
+  const managedDirectories = ['bin', 'lib', 'lib/gestalt-org-plan', 'lib/gestalt-org-plan/bundles', 'agents'];
+  for (const name of managedDirectories) {
+    const directory = join(f.codex, name);
+    await mkdir(directory, { recursive: true });
+    await chmod(directory, 0o775);
+  }
+  const customProfile = join(f.codex, 'agents/custom.toml');
+  await chmod(customProfile, 0o664);
+  const result = await f.run({ FIXTURE_REFRESH_PORTABLE: '1', FIXTURE_SETUP_MODE: 'upgrade', FIXTURE_SETUP_GATES: '1',
+    FIXTURE_CHECK_NATIVE_DIRECTORIES: '1', FIXTURE_UMASK: '002' });
   assert.equal(result.code, 0, result.stderr);
   for (const home of [f.codex, f.managed]) assert.equal((await stat(home)).mode & 0o777, 0o700);
+  for (const name of managedDirectories) assert.equal((await stat(join(f.codex, name))).mode & 0o777, 0o755);
+  assert.equal((await stat(customProfile)).mode & 0o777, 0o664);
+  assert.equal(await readFile(customProfile, 'utf8'), 'model="gpt-6-luna"\n');
   assert.equal(parse(await f.config()).model, 'gpt-6-luna');
   assert.equal(await readFile(f.env.FIXTURE_LOG, 'utf8'), 'codex|plugin marketplace upgrade fixture-marketplace\nsetup\n');
   assert.deepEqual((await readdir(f.codex)).filter(name => name.startsWith('.gestalt-setup.')), []);
+});
+
+test('native setup rejects a redirected helper directory before repairing other managed directories', async t => {
+  const f = await fixture(t);
+  await selectPortableSetup(f);
+  const profiles = join(f.codex, 'agents');
+  const other = join(f.root, 'outside Codex');
+  await mkdir(join(f.codex, 'lib'));
+  await mkdir(other);
+  await chmod(other, 0o775);
+  await chmod(profiles, 0o775);
+  await symlink(other, join(f.codex, 'lib/gestalt-org-plan'));
+  const result = await f.run({ FIXTURE_SETUP_MODE: 'upgrade' });
+  assert.equal(result.code, 1, result.stderr);
+  assert.match(result.stderr, /redirected managed directory/);
+  assert.equal((await stat(other)).mode & 0o777, 0o775);
+  assert.equal((await stat(profiles)).mode & 0o777, 0o775);
+  assert.equal(await f.config(), custom);
+  assert.equal(await readFile(f.env.FIXTURE_LOG, 'utf8'), 'codex|plugin marketplace upgrade fixture-marketplace\n');
 });
 
 test('portable setup delegates both setup gates while retaining the Manager operation lock', async t => {

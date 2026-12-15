@@ -4160,7 +4160,7 @@ agents_setup_uses_node() {
 }
 
 prepare_agents_homes() {
-  node - "$codex_home" "$gestalt_home" <<'NODE'
+  node - "$codex_home" "$gestalt_home" "$@" <<'NODE'
 const { accessSync, closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, realpathSync } = require('node:fs');
 const { basename, dirname, isAbsolute, join, relative, sep } = require('node:path');
 function canonical(path) {
@@ -4175,8 +4175,8 @@ function read(path) {
   catch (error) { if (error.code === 'ENOENT') return null; throw error; }
 }
 try {
-  const roots = process.argv.slice(2).map(canonical);
-  const [codex, gestalt] = roots;
+  const [selectedCodex, selectedGestalt, ...ownerWritable] = process.argv.slice(2);
+  const [codex, gestalt] = [selectedCodex, selectedGestalt].map(canonical);
   const within = (root, path) => {
     const rest = relative(root, path);
     return !isAbsolute(rest) && rest !== '..' && !rest.startsWith('..' + sep);
@@ -4186,26 +4186,37 @@ try {
     throw new Error('CODEX_HOME and GESTALT_HOME must be separate managed directories outside HOME itself');
   const missing = [];
   const repairs = [];
-  for (const path of roots) {
+  const directories = [
+    { path: codex, privateMode: true },
+    { path: gestalt, privateMode: true },
+    ...ownerWritable.map(name => ({ path: join(codex, name), privateMode: false })),
+  ];
+  for (const { path, privateMode } of directories) {
     const info = read(path);
-    if (!info) { missing.push(path); continue; }
+    if (!info) {
+      if (privateMode) missing.push(path);
+      continue;
+    }
+    if (info.isSymbolicLink()) throw new Error('redirected managed directory: ' + path);
     try {
       if (!info.isDirectory()) throw new Error('expected a directory');
       accessSync(path, constants.W_OK | constants.X_OK);
     } catch { throw new Error('managed directory is not writable: ' + path); }
     if (info.uid !== process.getuid())
       throw new Error('managed directory must be owned by the current user: ' + path);
-    if ((info.mode & 0o077) !== 0) repairs.push({ path, info });
+    const forbiddenMode = privateMode ? 0o077 : 0o022;
+    if (info.mode & forbiddenMode) repairs.push({ path, info, privateMode });
   }
-  for (const { path, info } of repairs) {
+  for (const { path, info, privateMode } of repairs) {
     const fd = openSync(path, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
     try {
       const current = fstatSync(fd);
       if (current.dev !== info.dev || current.ino !== info.ino || current.uid !== process.getuid())
         throw new Error('managed directory changed during permissions check: ' + path);
-      fchmodSync(fd, 0o700);
+      const mode = privateMode ? 0o700 : (current.mode & 0o7777) & ~0o022;
+      fchmodSync(fd, mode);
+      console.error('gestalt: set managed directory permissions to ' + mode.toString(8).padStart(4, '0') + ': ' + path);
     } finally { closeSync(fd); }
-    console.error('gestalt: set managed directory permissions to 0700: ' + path);
   }
   process.umask(0o077);
   for (const path of missing) mkdirSync(path, { recursive: true, mode: 0o700 });
@@ -4216,7 +4227,7 @@ NODE
 run_marketplace_setup() {
   local -r mode=$1
   local -r include_extra_skills=$2
-  local marketplace_action pin_recipe pin_change managed_agents_ref=''
+  local marketplace_action pin_recipe pin_change managed_agents_ref='' setup_umask=''
   local marketplace_cache=${marketplace_setup%/*}
   # Bash can unwind this function before running the shell's EXIT trap.
   agents_setup_stage='' agents_setup_handoff=false agents_setup_snapshot_ready=false
@@ -4365,9 +4376,11 @@ run_marketplace_setup() {
   [[ -f $marketplace_setup ]] ||
     die "marketplace setup script is missing after ${marketplace_action}: $marketplace_setup"
 
-  # Refresh can replace the legacy owner. Check the selected owner before
-  # editing the profile, while the original snapshot is still available.
-  if agents_setup_uses_node; then prepare_agents_homes; fi
+  # The native owner prepares profiles and publishes the Org helper under
+  # these directories. Repair their modes before its snapshot and handoff.
+  if agents_setup_uses_node; then
+    prepare_agents_homes agents bin lib lib/gestalt-org-plan lib/gestalt-org-plan/bundles
+  fi
   configure_codex_permissions
   # Establish app defaults before the owner appends its managed MCP section.
   configure_codex_tool_approvals
@@ -4377,6 +4390,8 @@ run_marketplace_setup() {
     cp -p -- "$codex_home/config.toml" "$agents_setup_stage/config-delegated"
     agents_setup_handoff=true
     setup_release_gates
+    setup_umask=$(umask)
+    umask g-w,o-w
   fi
   # Bash 3.2 with nounset rejects expanding an empty array.
   if [[ $include_extra_skills == true ]]; then
@@ -4384,6 +4399,7 @@ run_marketplace_setup() {
   else
     CODEX_HOME=$codex_home GESTALT_HOME=$gestalt_home bash "$marketplace_setup"
   fi
+  if [[ -n $setup_umask ]]; then umask "$setup_umask"; fi
   setup_acquire_gates || die 'Agents setup lock ownership is unknown after delegation'
   # Across the portable handoff another setup may have completed. If later
   # work fails, retain a changed configuration and the original snapshot.

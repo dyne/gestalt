@@ -256,40 +256,43 @@ test('setup creates missing homes with private modes under umask 022', async t =
   for (const home of [f.codex, f.managed]) assert.equal((await stat(home)).mode & 0o777, 0o700);
 });
 
-test('legacy setup installs and updates with existing 0755 homes', async t => {
+test('legacy setup makes both existing managed homes private before installing or updating', async t => {
   const f = await fixture(t);
   for (const home of [f.codex, f.managed]) await chmod(home, 0o755);
   for (const mode of ['install', 'upgrade']) {
     const result = await f.run({ FIXTURE_SETUP_MODE: mode });
     assert.equal(result.code, 0, result.stderr);
-    for (const home of [f.codex, f.managed]) assert.equal((await stat(home)).mode & 0o777, 0o755);
+    for (const home of [f.codex, f.managed]) assert.equal((await stat(home)).mode & 0o777, 0o700);
     assert.equal(parse(await f.config()).model, 'gpt-6-luna');
   }
   assert.match(await readFile(f.env.FIXTURE_LOG, 'utf8'), /codex\|plugin marketplace upgrade/);
 });
 
-test('selected native setup refuses a broader existing home before external calls', async t => {
+test('selected native setup repairs existing home modes and preserves user files', async t => {
   const f = await fixture(t);
   await selectPortableSetup(f);
   await chmod(f.codex, 0o755);
-  const existing = await f.run();
-  assert.notEqual(existing.code, 0);
-  assert.match(existing.stderr, /private to its owner/);
-  assert.equal((await stat(f.codex)).mode & 0o777, 0o755);
-  assert.equal(await f.config(), custom);
-  await assert.rejects(readFile(f.env.FIXTURE_LOG), { code: 'ENOENT' });
+  await chmod(f.managed, 0o775);
+  const instructions = join(f.codex, 'AGENTS.md');
+  await chmod(instructions, 0o640);
+  const existing = await f.run({ FIXTURE_SETUP_GATES: '1' });
+  assert.equal(existing.code, 0, existing.stderr);
+  for (const home of [f.codex, f.managed]) assert.equal((await stat(home)).mode & 0o777, 0o700);
+  assert.equal(await readFile(instructions, 'utf8'), 'User instructions remain untouched.\n');
+  assert.equal((await stat(instructions)).mode & 0o777, 0o640);
+  assert.equal(parse(await f.config()).model, 'gpt-6-luna');
 });
 
-test('marketplace refresh to a native owner refuses unsafe homes before delegation', async t => {
+test('marketplace refresh to a native owner repairs home modes and completes delegation', async t => {
   const f = await fixture(t);
+  await chmod(f.codex, 0o755);
   await chmod(f.managed, 0o755);
-  const result = await f.run({ FIXTURE_REFRESH_PORTABLE: '1', FIXTURE_SETUP_MODE: 'upgrade' });
-  assert.notEqual(result.code, 0);
-  assert.match(result.stderr, /private to its owner/);
-  assert.equal((await stat(f.managed)).mode & 0o777, 0o755);
-  assert.equal(await f.config(), custom);
-  assert.equal(await readFile(f.env.FIXTURE_LOG, 'utf8'), 'codex|plugin marketplace upgrade fixture-marketplace\n');
-  assert.deepEqual((await readdir(f.codex)).filter(name => name.startsWith('.gestalt-setup')), []);
+  const result = await f.run({ FIXTURE_REFRESH_PORTABLE: '1', FIXTURE_SETUP_MODE: 'upgrade', FIXTURE_SETUP_GATES: '1' });
+  assert.equal(result.code, 0, result.stderr);
+  for (const home of [f.codex, f.managed]) assert.equal((await stat(home)).mode & 0o777, 0o700);
+  assert.equal(parse(await f.config()).model, 'gpt-6-luna');
+  assert.equal(await readFile(f.env.FIXTURE_LOG, 'utf8'), 'codex|plugin marketplace upgrade fixture-marketplace\nsetup\n');
+  assert.deepEqual((await readdir(f.codex)).filter(name => name.startsWith('.gestalt-setup.')), []);
 });
 
 test('portable setup delegates both setup gates while retaining the Manager operation lock', async t => {

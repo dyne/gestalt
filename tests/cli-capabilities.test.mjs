@@ -4,11 +4,11 @@ import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
-import { managerStubScratchRuntime } from './manager-stub-fixture.mjs';
+import { managerStubScratchRuntime, managerStubShellLaunch } from './manager-stub-fixture.mjs';
 
 const manager = resolve('public/gestalt');
 const source = await readFile(manager, 'utf8');
-const shellFunction = 'launch_cli_with_capabilities() {' + source.split('launch_cli_with_capabilities() {')[1].split('\ncommand_cli()')[0];
+const shellFunction = managerStubShellLaunch(source);
 const program = source.split('launch_cli_with_capabilities() {')[1].split("<<'NODE'\n")[1].split('\nNODE\n')[0];
 
 const githubId = 'connector_76869538009648d5b282a4bb21c3d157';

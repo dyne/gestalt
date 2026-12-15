@@ -8,10 +8,11 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { parse } from 'smol-toml';
+import { managerStubShellLaunch } from './manager-stub-fixture.mjs';
 
 const source = await readFile(resolve('public/gestalt'), 'utf8');
 const program = source.split('launch_cli_with_capabilities() {')[1].split("<<'NODE'\n")[1].split('\nNODE\n')[0];
-const shellFunction = 'launch_cli_with_capabilities() {' + source.split('launch_cli_with_capabilities() {')[1].split('\ncommand_cli()')[0];
+const shellFunction = managerStubShellLaunch(source);
 
 async function execute(command, args, env, cwd, input) {
   const child = spawn(command, args, { env, cwd, stdio: ['pipe', 'pipe', 'pipe', 'pipe'] });

@@ -27,7 +27,7 @@ jobs:
     timeout-minutes: 15
     # Keep these independent of historical compatibility checks.
     env:
-      AGENTS_SHA: ${{ inputs.agents || '6ef11e43b131a85ee1c1675f27810a7bb68f9b3b' }}
+      AGENTS_SHA: ${{ inputs.agents || 'dd6ca7e9a1f892a61d762f7eb0cd7736062648dc' }}
       MOBILE_SHA: ${{ inputs.mobile || '335d8628e9633755749c216bf973daf06cc40d8e' }}
       SKILLS_SHA: ${{ inputs.skills || '5e22bb6e5d48c546888565bfa0af1bbbced4eb53' }}
     steps:

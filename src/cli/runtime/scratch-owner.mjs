@@ -98,6 +98,7 @@ function scratchJson(file) {
     return JSON.parse(scratchFs.readFileSync(fd, 'utf8'));
   } finally { scratchFs.closeSync(fd); }
 }
+// BEGIN SHARED scratch-runtime
 function scratchRuntimeContainer() {
   scratchAssert(typeof process.getuid === 'function');
   return scratchPath.join(scratchFs.realpathSync('/tmp'), 'gs-' + process.getuid());
@@ -141,6 +142,7 @@ function scratchSocketPath(endpoint,capacity=({linux:108,darwin:104})[process.pl
     throw Error('UNIX_SOCKET_PATH_TOO_LONG: shorten the endpoint name or temporary root');
   return endpoint;
 }
+// END SHARED scratch-runtime
 function scratchWorkspacePublication(workspace,publish) {
   scratchStableNamespace(workspace);
   const path=scratchPath.join(workspace,'.gestalt-scratch-lock');
@@ -168,6 +170,7 @@ function scratchWorkspacePublication(workspace,publish) {
     } finally {scratchCloseDirectory(fd);}
   }
 }
+// BEGIN SHARED scratch-context
 function scratchCheckParentPublications(workspace,logicalParents=[]) {
   const parents=new Set(logicalParents);let current=scratchPath.parse(workspace).root;
   for(const part of workspace.slice(current.length).split(scratchPath.sep).filter(Boolean)) {
@@ -356,6 +359,7 @@ function scratchContainmentSnapshot(workspace, ownerId) {
   }, (_, value) => typeof value === 'bigint' ? value.toString() : value)).digest('hex');
   return {context, ancestor, path, expected, token};
 }
+// END SHARED scratch-context
 function scratchRecoverContainment(workspace, ownerId, token) {
   scratchAssert(typeof token === 'string' && /^[a-f0-9]{64}$/.test(token));
   const snapshot = scratchContainmentSnapshot(workspace, ownerId);
@@ -372,6 +376,7 @@ function scratchRecoverContainment(workspace, ownerId, token) {
     scratchFs.rmdirSync(snapshot.path); // Empty only; never recursive.
   } finally {scratchCloseDirectory(fd);}
 }
+// BEGIN SHARED scratch-recovery
 // A closed roster row cannot prove detached tool exit. These legacy leases
 // have no durable process handle; only an explicit offline operator assertion
 // can retire them. Normal allocation, shutdown and cleanup never call this.
@@ -433,6 +438,7 @@ function scratchPublicationSnapshot(workspace) {
   },(_,value)=>typeof value==='bigint'?value.toString():value)).digest('hex');
   return {path,expected,token};
 }
+// END SHARED scratch-recovery
 function scratchRecoverPublication(workspace,token) {
   scratchAssert(typeof token==='string' && /^[a-f0-9]{64}$/.test(token));
   const snapshot=scratchPublicationSnapshot(workspace);
@@ -528,6 +534,7 @@ function scratchWithContainment(workspace, publish) {
   }
   });
 }
+// BEGIN SHARED scratch-ownership
 function scratchAllocate(workspace,kind,consumer) {
  scratchAssert(['cli-session','workspace-service'].includes(kind)&&scratchId(consumer));
  return scratchWithContainment(workspace,()=>{
@@ -613,7 +620,9 @@ async function scratchReleaseReady(ownership) {
   }
   return true;
 }
+// END SHARED scratch-ownership
 
+// BEGIN SHARED scratch-association
 function scratchAssociate(environment, threadId) {
   const context = scratchContext(environment);
   scratchAssert(context && scratchId(threadId));
@@ -634,6 +643,7 @@ function scratchAssociate(environment, threadId) {
   } finally {scratchFs.rmdirSync(lock);}
 }
 const scratchDelay = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
+// END SHARED scratch-association
 
 return { scratchContext, scratchEnvironment, scratchDiscoveryEnvironment, scratchAllocate, scratchBorrow, scratchRelease, scratchReleaseReady, scratchRecoveryCommand, scratchAssociate, scratchJson, scratchSocketPath };
 }

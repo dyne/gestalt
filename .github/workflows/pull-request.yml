@@ -12,6 +12,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  integration:
+    needs: native-package-helper
+    permissions:
+      contents: read
+    uses: ./.github/workflows/gestalt-integration.yml
+    with:
+      helper: gestalt-pr-package-win32-x64
+
   native-package-helper:
     name: Build Windows x64 delivery helper
     runs-on: windows-latest

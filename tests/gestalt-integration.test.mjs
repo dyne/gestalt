@@ -20,7 +20,9 @@ const agents = join(parent, 'gestalt-agents/plugins/gestalt');
 const skills = join(parent, 'gestalt-skills');
 const mobile = join(parent, 'gestalt-mobile');
 const built = join(mobile, 'dist/server');
-const cli = join(manager, 'dist/cli/gestalt.mjs');
+const packaged = process.env.GESTALT_TEST_NPM_PACKAGE === '1';
+const cli = join(manager, packaged ? 'dist/npm/bin/gestalt' : 'dist/cli/gestalt.mjs');
+const backend = join(manager, packaged ? 'dist/npm/lib' : 'dist/cli');
 const load = (path) => import(pathToFileURL(path).href);
 const json = async (path) => JSON.parse(await readFile(path, 'utf8'));
 const revision = (cwd) => execFileSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8' }).trim();
@@ -33,7 +35,8 @@ test('record revisions and check distributed contracts', async (t) => {
     t.diagnostic(component + ' ' + revision(cwd));
   for (const file of [
     cli,
-    join(manager, 'dist/cli/legacy/gestalt'),
+    ...(packaged ? [join(backend, 'gestalt.mjs'), join(backend, 'native/gestalt-owned-process.exe')] : []),
+    join(backend, 'legacy/gestalt'),
     join(built, 'server/features/skills/model/skill-profile.js'),
     join(agents, 'skill-activation.json'),
     join(skills, 'manifest.json'),
@@ -41,7 +44,7 @@ test('record revisions and check distributed contracts', async (t) => {
     t.diagnostic(digest(await readFile(file)) + '  ' + file.slice(parent.length + 1));
   assert.deepEqual(
     await readFile(join(manager, 'public/gestalt')),
-    await readFile(join(manager, 'dist/cli/legacy/gestalt')),
+    await readFile(join(backend, 'legacy/gestalt')),
   );
   assert.deepEqual(
     await readFile(join(manager, 'src/cli/skill-profiles/plugin-skill-paths.ts')),
@@ -146,6 +149,13 @@ test('manager installs the pinned collection and exchanges v1/v2 profiles with M
   const desktop = new FileSkillProfiles({ paths, invocation: { environment } });
   const relay = new FilesystemSkillProfileStore(home, paths.gestaltHome);
   const selected = { ...entries[0], enabled: false };
+  const original = new FilesystemSkillProfileStore(home);
+  await original.replaceGlobalProfile(app.createSkillProfile({ name: 'old', skills: [selected] }));
+  assert.deepEqual((await desktop.list()).profiles, []);
+  assert.deepEqual(await desktop.fromDefault('old'), { name: 'old', skills: [selected] });
+  assert.deepEqual(await relay.listGlobalProfileNames(), []);
+  await assert.rejects(() => desktop.fromDefault('../old'));
+  assert.deepEqual(await original.listGlobalProfileNames(), ['old']);
   await relay.replaceGlobalProfile(
     app.createSkillProfile({
       name: 'demo',
@@ -177,45 +187,95 @@ test('manager installs the pinned collection and exchanges v1/v2 profiles with M
 test('Agents and Mobile agree on model aliases, exact IDs and policy boundaries', async () => {
   const { resolvePolicyModel: fromAgents } = await load(join(org, 'org-plan-model-policy.mjs'));
   const { resolvePolicyModel: fromMobile } = await load(join(built, 'shared/model-class.js'));
-  const models = ['gpt-6.2-sol', 'gpt-6.10-sol', 'gpt-6.1-astra', 'custom'].map((id) => ({ id }));
-  for (const [name, expected] of [
-    ['sol', 'gpt-6.10-sol'],
-    ['gpt-6.2-sol', 'gpt-6.2-sol'],
-    ['astra', 'gpt-6.1-astra'],
-    ['custom', 'custom'],
-    ['terra', undefined],
-    ['unknown', undefined],
-  ])
+  const examples = await json(
+    join(parent, 'gestalt-agents/tests/plugins/gestalt/fixtures/model-policy-cases.json'),
+  );
+  const models = examples.models.map((id) => ({ id }));
+  for (const [name, expected] of examples.resolution)
     for (const resolveModel of [fromAgents, fromMobile])
-      assert.equal(resolveModel(name, models)?.id, expected);
+      assert.equal(resolveModel(name, models)?.id ?? null, expected);
   const { parseModelPolicy: a } = await load(join(org, 'org-plan-model-schema.mjs'));
   const { parseModelPolicy: m } = await load(
     join(built, 'server/features/plans/application/parse-model-policy.js'),
   );
-  const base = {
-    MODEL: 'sol',
-    REASONING_EFFORT: 'medium',
-    MODEL_RATIONALE: 'test',
-    MODEL_FALLBACKS: 'none',
-    MODEL_ESCALATION_TRIGGER: 'test',
-  };
-  for (const [extra, valid] of [
-    [{}, true],
-    [{ MODEL_FALLBACKS: 'gpt-6.1-sol' }, true],
-    [{ MODEL_FALLBACKS: 'sol' }, false],
-    [{ MODEL: 'none' }, false],
-    [{ REASONING_EFFORT: 'high' }, true],
-    [{ EFFORT_EVIDENCE: 'test' }, false],
-    [{ MODEL_RATIONALE: 'é'.repeat(513) }, false],
-    [{ MODEL_RATIONALE: 'é'.repeat(512) }, true],
-  ]) {
-    const properties = new Map(Object.entries({ ...base, ...extra }));
-    const parseA = () => a({ properties, level: 1, id: 'item', line: 0 }, 1);
-    const parseM = () => m(properties, 1, 1);
-    if (valid) assert.deepEqual(parseA(), parseM());
+  const cases = [
+    ...examples.cases,
+    { set: { MODEL_RATIONALE: 'é'.repeat(513) }, valid: false },
+    { set: { MODEL_RATIONALE: 'é'.repeat(512) }, valid: true },
+  ];
+  for (const { set, valid, level = 1, version = 1, empty = false } of cases) {
+    const properties = new Map(Object.entries(empty ? {} : { ...examples.base, ...set }));
+    const parseA = () => a({ properties, level, id: 'item', line: 0 }, version);
+    const parseM = () => m(properties, level, version ?? undefined);
+    if (valid) assert.deepEqual(parseA(), parseM() ?? null);
     else {
       assert.throws(parseA);
       assert.throws(parseM);
+    }
+  }
+});
+
+test('runtime catalog checks accept the default effort and reject an unsupported one', async () => {
+  const { validateModelSelection } = await load(join(org, 'org-plan-model-policy.mjs'));
+  const { ExecutorLaunchValidationReader } = await load(
+    join(built, 'server/features/plans/application/executor-launch-validation.js'),
+  );
+  const { parseModelPolicy } = await load(
+    join(built, 'server/features/plans/application/parse-model-policy.js'),
+  );
+  const { base } = await json(
+    join(parent, 'gestalt-agents/tests/plugins/gestalt/fixtures/model-policy-cases.json'),
+  );
+  const scores = { ambiguity: 1, scope: 0, coupling: 0, correctnessRisk: 0, testWeakness: 0 };
+  const catalog = {
+    source: 'runtime',
+    revision: 'local',
+    models: [{ id: 'gpt-6.2-sol', reasoningEfforts: ['medium'] }],
+  };
+  for (const effort of [undefined, 'unsupported']) {
+    const selection = validateModelSelection(
+      {
+        scores,
+        scoreReasons: Object.fromEntries(Object.keys(scores).map((k) => [k, 'test'])),
+        rationale: 'test',
+        escalationTrigger: 'test',
+        model: base.MODEL,
+        fallbacks: [],
+        effort,
+      },
+      catalog,
+    );
+    const properties = new Map(Object.entries(base));
+    if (effort) properties.set('REASONING_EFFORT', effort);
+    const modelPolicy = parseModelPolicy(properties, 1, 1);
+    const context = {
+      sessionId: 's',
+      rootThreadId: 'root',
+      provider: 'codex',
+      planIdentity: 'plan',
+      plan: {
+        modelPolicyVersion: 1,
+        currentStepId: 'work',
+        steps: [{ id: 'work', state: 'TODO', level: 1, children: [], modelPolicy }],
+      },
+    };
+    const reader = new ExecutorLaunchValidationReader(() => context, {
+      read: async () => ({
+        kind: 'observed',
+        source: 'runtime-model-list',
+        observedAt: '2026-01-01T00:00:00Z',
+        catalog,
+      }),
+    });
+    const check = await reader.read('s');
+    assert.equal(check.validated, selection.ok);
+    if (effort) {
+      assert.equal(selection.code, 'MODEL_EFFORT_UNSUPPORTED');
+      assert.equal(check.code, 'EFFORT_UNSUPPORTED');
+    } else {
+      assert.equal(selection.effort, 'medium');
+      assert.equal(check.resolvedModel, selection.resolvedModel);
+      assert.equal(check.code, 'CATALOG_MATCH');
     }
   }
 });

@@ -258,6 +258,7 @@ export async function doctor(context: DiagnosticContext, argv: readonly string[]
   let failed = false;
   await context.streams.stdout(Buffer.from(`Gestalt manager ${metadata.version}\n\n`));
   await context.print('Codex home', context.paths.codexHome); await context.print('Gestalt home', context.paths.gestaltHome);
+  await context.print('Browser consent', 'CLI uses Codex --profile. Mobile uses the saved skill profile.');
   await context.print('Node.js', process.versions.node); if (Number(process.versions.node.split('.')[0]) < 24) failed = true;
   for (const [command, label] of [['npm', 'npm'], ['codex', 'Codex CLI']] as const) {
     const value = await context.executableVersion(command); await context.print(label, value ?? 'MISSING OR UNVERIFIED'); if (value === null) failed = true;

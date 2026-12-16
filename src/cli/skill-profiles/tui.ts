@@ -12,6 +12,7 @@ export interface EditorPorts {
   list(): Promise<ProfileList>;
   discover(): Promise<Catalog>;
   defaults(): Promise<SkillProfile | undefined>;
+  fromDefault?(name: string): Promise<SkillProfile>;
   save(profile: SkillProfile): Promise<void>;
   delete(name: string): Promise<boolean>;
 }
@@ -177,9 +178,21 @@ export async function editProfiles(ports: EditorPorts): Promise<void> {
         switch (value) {
           case 'profile': {
             const emptyProfile = 'Start with no skills';
-            const choice = await choose('Open or create a profile', ['New profile', ...list.profiles.map(profile => profile.name), emptyProfile],
+            const importProfile = 'Import from ~/.gestalt…';
+            const choice = await choose('Open or create a profile', ['New profile', ...list.profiles.map(profile => profile.name),
+              ...(ports.fromDefault ? [importProfile] : []), emptyProfile],
               active.selected || (active.empty ? emptyProfile : 'New profile'));
             if (!choice) return;
+            if (choice === importProfile && ports.fromDefault) {
+              const name = await app.prompts.input('Profile in ~/.gestalt/skill-profiles');
+              const source = await ports.fromDefault(name);
+              if (changed() && !await confirm('Discard edits and preview imported profile?')) return;
+              updateDraft(draftFor(catalog, source));
+              setFilter('');
+              setDetail(undefined);
+              setStatus(`Imported ${source.name} as a draft. Ctrl+S to save.`);
+              return;
+            }
             const selected = list.profiles.find(profile => profile.name === choice);
             if (selected && selected.name === active.selected) return;
             setDraft(draftFor(catalog, selected ?? defaults, selected?.name, choice === emptyProfile));
@@ -254,7 +267,8 @@ export async function editProfiles(ports: EditorPorts): Promise<void> {
         ...(skill.shortDescription ? { description: safeText(skill.shortDescription) } : {}),
       }];
     });
-    const warning = [...list.warnings, ...catalog.warnings][0];
+    const warning = [...list.warnings, ...catalog.warnings][0] ??
+      (ports.fromDefault && !list.profiles.length ? 'Empty home. Ctrl+O to import from ~/.gestalt.' : undefined);
     const currentDialog = dialog();
     const showDetail = selected && rows >= 20;
     const rowsBelow = showDetail ? 17 : 12;

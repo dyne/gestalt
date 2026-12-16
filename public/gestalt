@@ -132,6 +132,7 @@ function scratchJson(file) {
     return JSON.parse(scratchFs.readFileSync(fd, 'utf8'));
   } finally { scratchFs.closeSync(fd); }
 }
+// BEGIN GENERATED scratch-runtime
 function scratchRuntimeContainer() {
   scratchAssert(typeof process.getuid === 'function');
   return scratchPath.join(scratchFs.realpathSync('/tmp'), 'gs-' + process.getuid());
@@ -175,6 +176,7 @@ function scratchSocketPath(endpoint,capacity=({linux:108,darwin:104})[process.pl
     throw Error('UNIX_SOCKET_PATH_TOO_LONG: shorten the endpoint name or temporary root');
   return endpoint;
 }
+// END GENERATED scratch-runtime
 function scratchWorkspacePublication(workspace,publish) {
   scratchCanonical(workspace);
   const path=scratchPath.join(workspace,'.gestalt-scratch-lock');
@@ -202,6 +204,7 @@ function scratchWorkspacePublication(workspace,publish) {
     } finally {scratchFs.closeSync(fd);}
   }
 }
+// BEGIN GENERATED scratch-context
 function scratchCheckParentPublications(workspace,logicalParents=[]) {
   const parents=new Set(logicalParents);let current=scratchPath.parse(workspace).root;
   for(const part of workspace.slice(current.length).split(scratchPath.sep).filter(Boolean)) {
@@ -390,6 +393,7 @@ function scratchContainmentSnapshot(workspace, ownerId) {
   }, (_, value) => typeof value === 'bigint' ? value.toString() : value)).digest('hex');
   return {context, ancestor, path, expected, token};
 }
+// END GENERATED scratch-context
 function scratchRecoverContainment(workspace, ownerId, token) {
   scratchAssert(typeof token === 'string' && /^[a-f0-9]{64}$/.test(token));
   const snapshot = scratchContainmentSnapshot(workspace, ownerId);
@@ -406,6 +410,7 @@ function scratchRecoverContainment(workspace, ownerId, token) {
     scratchFs.rmdirSync(snapshot.path); // Empty only; never recursive.
   } finally {scratchFs.closeSync(fd);}
 }
+// BEGIN GENERATED scratch-recovery
 // A closed roster row cannot prove detached tool exit. These legacy leases
 // have no durable process handle; only an explicit offline operator assertion
 // can retire them. Normal allocation, shutdown and cleanup never call this.
@@ -467,6 +472,7 @@ function scratchPublicationSnapshot(workspace) {
   },(_,value)=>typeof value==='bigint'?value.toString():value)).digest('hex');
   return {path,expected,token};
 }
+// END GENERATED scratch-recovery
 function scratchRecoverPublication(workspace,token) {
   scratchAssert(typeof token==='string' && /^[a-f0-9]{64}$/.test(token));
   const snapshot=scratchPublicationSnapshot(workspace);
@@ -562,6 +568,7 @@ function scratchWithContainment(workspace, publish) {
   }
   });
 }
+// BEGIN GENERATED scratch-ownership
 function scratchAllocate(workspace,kind,consumer) {
  scratchAssert(['cli-session','workspace-service'].includes(kind)&&scratchId(consumer));
  return scratchWithContainment(workspace,()=>{
@@ -647,6 +654,7 @@ async function scratchReleaseReady(ownership) {
   }
   return true;
 }
+// END GENERATED scratch-ownership
 // Source travels over stdin once; fd 4 remains the independent lifetime/input
 // pipe. Neither source nor a nested supervisor program appears in argv or ps.
 function scratchProgramBootstrap() {
@@ -683,6 +691,7 @@ function scratchGuardianProgram(manager, consumer, lifetimeSupervisor = null) {
   return source[1] + '\nconst args=JSON.parse(process.argv[2]);' +
     'scratchGuard('+JSON.stringify(ownership)+',process.argv[1],args,process.argv[3],'+JSON.stringify(lifetimeSupervisor)+',process.argv[4]||"").catch(()=>{process.stderr.write("gestalt: managed tool release unconfirmed; temporary owner protected\\n");process.exitCode=1;process.stdin.destroy();});';
 }
+// BEGIN GENERATED scratch-association
 function scratchAssociate(environment, threadId) {
   const context = scratchContext(environment);
   scratchAssert(context && scratchId(threadId));
@@ -703,6 +712,7 @@ function scratchAssociate(environment, threadId) {
   } finally {scratchFs.rmdirSync(lock);}
 }
 const scratchDelay = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
+// END GENERATED scratch-association
 function scratchGroupAbsent(pid) {
   if (!Number.isSafeInteger(pid) || pid < 2) return false;
   try { process.kill(-pid, 0); return false; } catch (e) { return e.code === 'ESRCH'; }
@@ -3045,7 +3055,7 @@ function canonicalHome(file) {
   if (resolved === '/' || resolved === fs.realpathSync(process.env.HOME)) fail('refusing resolved CODEX_HOME: root directory or HOME');
   return resolved;
 }
-// BEGIN GENERATED SKILL MANIFEST
+// BEGIN GENERATED skill-manifest
 // Source for the native manager and the embedded standalone validator.
 // Keep this module free of imports so the generated block runs in either launcher.
 function manifestError(message) { throw new Error(message); }
@@ -3122,7 +3132,8 @@ function validateManifest(manifest) {
   }
   return files;
 }
-// END GENERATED SKILL MANIFEST
+// END GENERATED skill-manifest
+// BEGIN GENERATED collection-inventory
 function treeFiles(directory, prefix = '', directories = []) {
   plainDirectory(directory);
   const files = [];
@@ -3178,6 +3189,7 @@ function writeOwner() {
 function ownsCandidate() {
   try { return json(path.join(root, 'receipt.json')).transactionId === owner.token; } catch { return false; }
 }
+// END GENERATED collection-inventory
 // The journal lives under the lock and precedes any visible mutation. Recovery
 // handles process termination too; no stale PID is ever signalled or stolen.
 function rollback() {
@@ -3202,6 +3214,7 @@ function rollback() {
     if (before !== null) fs.symlinkSync(before, file);
   }
 }
+// BEGIN GENERATED collection-journal
 function validateOwner(record) {
   if (record?.schemaVersion !== 1 || !Number.isSafeInteger(record.pid) || record.pid < 1
       || !/^[a-f0-9]{48}$/.test(record.token) || record.home !== home) fail('skills lock has unknown ownership; inspect .gestalt-skills.lock before retrying');
@@ -3220,6 +3233,7 @@ function releaseLock() {
   fs.rmSync(lock, { recursive: true });
   held = false;
 }
+// END GENERATED collection-journal
 function acquireLock() {
   try { fs.mkdirSync(lock, { mode: 0o700 }); }
   catch (e) {
@@ -4025,6 +4039,7 @@ const changed = (before, after, path = []) => {
 };
 changed(config, expected);
 if (!changes.length) process.exit(0);
+// BEGIN GENERATED configuration-tables
 // Insert into ordinary tables without discarding comments or formatting.
 // Inline and dotted table definitions fall back to semantic serialization.
 let output = source;
@@ -4078,6 +4093,7 @@ const canonical = value => JSON.stringify(value, (_key, item) =>
 try {
   if (canonical(parse(output)) !== canonical(expected)) output = stringify(expected);
 } catch { output = stringify(expected); }
+// END GENERATED configuration-tables
 const temporary = `${configPath}.tmp-${process.pid}`;
 writeFileSync(temporary, output, { mode: 0o600 });
 chmodSync(temporary, statSync(configPath).mode & 0o777);
@@ -4482,6 +4498,7 @@ const plain = path => {
 const owned = server => server && !server.url && typeof server.command === 'string' &&
   server.command.startsWith('/') && canonical(server.command) === executable &&
   Array.isArray(server.args) && JSON.stringify(server.args) === '["xerj","mcp"]';
+// BEGIN GENERATED retirement
 const related = (name, server) => /xerj/i.test(name) || server?.args?.[0] === 'xerj';
 const stable = value => JSON.stringify(value, (_key, item) => item && typeof item === 'object' && !Array.isArray(item)
   ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]])) : item);
@@ -4550,6 +4567,7 @@ if (home && exists(join(home, 'run'))) {
     if (readFileSync(file).includes(Buffer.from('--xerj'))) notice('restart descriptors');
   }
 }
+// END GENERATED retirement
 for (const kind of notices) process.stderr.write(`gestalt: Xerj retirement: ${kind} preserved; review legacy Xerj entries/processes manually, then retry update. User data and binaries are retained.\n`);
 NODE
 }
@@ -4861,6 +4879,7 @@ function managedMcpApprovals(config, owner) {
       Object.entries(plugin.mcp_servers).map(([serverName,server]) => [serverName,serverName === 'context-mode' ? managedToolApproval(server) : server]))} : plugin]));
   return result;
 }
+// BEGIN GENERATED approval-overrides
 function managedMcpOverrides(config, baseline, owner) {
   const object = value => value && typeof value === 'object' && !Array.isArray(value);
   const omitAbsent = value => Array.isArray(value) ? value.map(omitAbsent) : object(value) ?
@@ -4894,6 +4913,7 @@ function managedMcpOverrides(config, baseline, owner) {
   }
   return result;
 }
+// END GENERATED approval-overrides
 // END MANAGED MCP APPROVAL POLICY
 
 // BEGIN BUNDLED PROFILE TOML PARSER
@@ -5174,6 +5194,7 @@ const sessionHook = context => ['SessionStart', 'SubagentStart'].map(event => {
       hooks: [{ type: 'command', timeout: 2, command: startupHook }] }] : []),
     { hooks: [{ type: 'command', timeout: 2, command }] }])}`;
 });
+// BEGIN GENERATED capability-discovery
 async function trustedHooks(selected) {
   const listing = await snapshot(selected, true);
   const handlers = listing.data?.find(entry => entry.cwd === cwd)?.hooks ?? [];
@@ -5210,6 +5231,7 @@ const usableGuidance = async entry => {
 };
 const common = state && !remote && state.config?.skills?.include_instructions !== false && state.config?.features?.hooks === true;
 const startupNotice = reason => process.stderr.write(`gestalt: startup guidance unavailable (${reason}); retaining legacy instructions\n`);
+// END GENERATED capability-discovery
 // The selected native skill catalog identifies the installed package. Never
 // select a cache version by directory order or consult a source checkout.
 async function selectedStartupHook() {
@@ -5311,6 +5333,7 @@ async function selectedStartupHook() {
   } catch { startupNotice('invalid-contract-or-instructions'); }
 }
 startupHook = await selectedStartupHook();
+// BEGIN GENERATED browser-consent
 // Managed browser consent is native named-profile state, independent of
 // package installation and of the supervisor's later activation request.
 const playwrightName = 'gestalt-playwright';
@@ -5332,6 +5355,7 @@ const refreshPlaywrightConsent = async () => {
 const playwrightAliases = Object.entries(servers).filter(([name, config]) => name !== playwrightName &&
   config.command === manager && config.args?.[0] === 'playwright' && config.args?.[1] === 'mcp').map(([name]) => name);
 if (playwrightAliases.length) aliases.push(`mcp_servers=${toml(Object.fromEntries(playwrightAliases.map(name => [name, { enabled: false }])))}`);
+// END GENERATED browser-consent
 
 async function managedPlaywright(launchArgs, reportDiagnostic = () => {}, checkConsent = async () => false) {
   // BEGIN MANAGED BROWSER SOCKET ADDRESS
@@ -6704,6 +6728,7 @@ command_doctor() {
   printf 'Gestalt manager %s\n\n' "$GESTALT_CLI_VERSION"
   print_check 'Codex home' "$codex_home"
   print_check 'Gestalt home' "$gestalt_home"
+  print_check 'Browser consent' 'CLI uses Codex --profile. Mobile uses the saved skill profile.'
 
   if command -v node >/dev/null 2>&1; then
     node_version=$(node -p 'process.versions.node' 2>/dev/null || printf 'unreadable')

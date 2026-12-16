@@ -18,6 +18,7 @@ async function profilePorts(invocation: CommandInvocation, streams: CommandStrea
   const store = new FileSkillProfiles(context);
   return {
     list: () => store.list(), defaults: () => store.defaults(cwd),
+    ...(store.customHome ? { fromDefault: (name: string) => store.fromDefault(name) } : {}),
     discover: () => discoverSkills({ ...invocation, cwd }, streams, discovery),
     save: profile => store.save(profile), delete: name => store.delete(name),
   };

@@ -32,7 +32,25 @@ export class FileSkillProfiles {
     if (!info) return;
     if (!info.isFile() || info.isSymbolicLink() || info.nlink !== 1 || info.size > 64 * 1024)
       throw new Error('Expected an ordinary skill-profile file of at most 64 KiB.');
-    return parseProfileYaml(await readFile(file, 'utf8'));
+    const bytes = await readFile(file);
+    if (bytes.length > 64 * 1024) throw new Error('The skill profile exceeds 64 KiB.');
+    return parseProfileYaml(bytes.toString('utf8'));
+  }
+
+  get customHome(): boolean {
+    return this.context.paths.gestaltHome !== path.join(this.context.paths.userHome, '.gestalt');
+  }
+
+  /** Read just the requested source after an explicit import. Never repair the source home. */
+  async fromDefault(name: string): Promise<SkillProfile> {
+    if (!this.customHome) throw new Error('Already using the default Gestalt home.');
+    const home = path.join(this.context.paths.userHome, '.gestalt');
+    const key = profileName(name);
+    await checkSkillProfileDirectories(home);
+    const profile = await this.read(path.join(home, 'skill-profiles', key + '.yml'));
+    if (!profile) throw new Error('No matching profile in ~/.gestalt/skill-profiles/.');
+    if (profile.name !== key) throw new Error('Profile name differs from its filename.');
+    return profile;
   }
 
   async list(): Promise<ProfileList> {

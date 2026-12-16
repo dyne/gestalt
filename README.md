@@ -76,8 +76,9 @@ Playwright MCP is optional. It requires Node.js 20 or newer and npm.
 Run `gestalt playwright install` to install it, or specify a version with
 `gestalt playwright install 0.0.83`. The update command,
 `gestalt playwright update [VERSION]`, validates a release before activating
-it atomically. Running sessions can keep using earlier releases. A failed
-or interrupted update leaves the active release in place.
+it atomically. Updates remove recognized inactive Playwright releases when
+idle. If a browser or launch check is using the installation, the next idle
+update retries cleanup. Failed staging leaves the active release in place.
 
 `gestalt update` updates Playwright when it is already installed. Use
 `gestalt update playwright` to install or update it explicitly. Gestalt

@@ -119,6 +119,7 @@ test('private unattended install with spaces; idempotence; staged update leaves 
   assert.equal(await readFile(active, 'utf8'), before);
   r = f.run(['update', '1.8.0']); assert.equal(r.status, 0, r.stderr);
   assert.notEqual(await readFile(active, 'utf8'), before);
+  assert.match(r.stderr + r.stdout, /gestalt serena update 1\.8\.0 --prune-offline/);
   assert.ok((await readFile(d.executable)).length);
   assert.deepEqual(await readdir(f.home), []);
   assert.ok(!(await readdir(join(f.managed, 'serena'))).includes('.install-lock'));

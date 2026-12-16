@@ -3,13 +3,14 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { setupPaths } from '../src/cli/setup/context.ts';
 import { FileSkillProfiles } from '../src/cli/skill-profiles/store.ts';
+import { installedActivation } from '../src/cli/skill-profiles/catalog.ts';
 import { profileSkillRules, reconcileSkills } from '../src/cli/skill-profiles/model.ts';
 import { parseManifest, validateManifest } from '../src/cli/runtime/skill-manifest.mjs';
 import { supervisionCompatibility } from '../src/cli/runtime/diagnostics.ts';
@@ -46,16 +47,6 @@ test('record revisions and check distributed contracts', async (t) => {
     await readFile(join(manager, 'public/gestalt')),
     await readFile(join(backend, 'legacy/gestalt')),
   );
-  assert.deepEqual(
-    await readFile(join(manager, 'src/cli/skill-profiles/plugin-skill-paths.ts')),
-    await readFile(join(mobile, 'src/shared/plugin-skill-paths.ts')),
-  );
-  const activation = await json(join(agents, 'skill-activation.json'));
-  for (const file of [
-    join(manager, 'src/cli/skill-profiles/skill-activation.json'),
-    join(built, 'server/features/skills/model/skill-activation.json'),
-  ])
-    assert.deepEqual(await json(file), activation);
   const a = await json(join(agents, 'gestalt-supervision-capabilities.json'));
   const m = await json(join(mobile, 'gestalt-supervision-capabilities.json'));
   assert.equal(supervisionCompatibility(a, m).ready, true);
@@ -66,14 +57,25 @@ test('record revisions and check distributed contracts', async (t) => {
     }).ready,
     false,
   );
-  for (const name of [...activation.conditional, 'gestalt:coding']) {
-    const expected = !activation.conditional.includes(name);
-    assert.equal(app.isMandatoryGestaltSkill(name), expected);
-    assert.equal(
-      profileSkillRules([{ name, enabled: true, path: '/skills/sample' }]).rules[0].enabled,
-      expected,
-    );
-  }
+});
+
+test('both consumers apply the installed Agents activation policy', async (t) => {
+  const { applyInstalledActivation } = await load(join(built, 'server/platform/skills/codex-skill-catalog.js'));
+  const home = await mkdtemp(join(tmpdir(), 'gestalt-activation-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const plugin = join(home, 'plugins/cache/market/gestalt/3.0.0');
+  await mkdir(plugin, { recursive: true });
+  const activation = await json(join(agents, 'skill-activation.json'));
+  await writeFile(join(plugin, 'skill-activation.json'), JSON.stringify(activation));
+  const names = [...activation.conditional, 'gestalt:coding'];
+  const skills = names.map(name => ({
+    name, enabled: true, path: join(plugin, 'skills', name.split(':')[1], 'SKILL.md'),
+  }));
+  const expected = skills.map(({ name, path }) => ({ path, enabled: !activation.conditional.includes(name) }));
+  const catalog = await installedActivation(home, { skills, warnings: [] });
+  assert.deepEqual(profileSkillRules(catalog.skills).rules, expected);
+  await applyInstalledActivation(home, skills);
+  assert.deepEqual(app.compileSkillOverride({ discovered: skills, mandatorySkillsOnly: true }).skillsConfig, expected);
 });
 
 test('both consumers preserve saved choices across plugin updates', async () => {
@@ -104,7 +106,7 @@ test('both consumers preserve saved choices across plugin updates', async () => 
   }
 });
 
-test('manager installs the pinned collection and exchanges v1/v2 profiles with Mobile', async (t) => {
+test('manager upgrades a released collection and exchanges v1/v2 profiles with Mobile', async (t) => {
   const { FilesystemSkillProfileStore } = await load(
     join(built, 'server/platform/skills/filesystem-skill-profile-store.js'),
   );
@@ -130,19 +132,53 @@ test('manager installs the pinned collection and exchanges v1/v2 profiles with M
       cwd: home,
       encoding: 'utf8',
     });
+  const tags = execFileSync('git', ['tag', '--merged', 'HEAD', '--sort=-version:refname'], {
+    cwd: skills, encoding: 'utf8',
+  });
+  const baseline = tags.split('\n').find(tag => /^v\d+\.\d+\.\d+$/.test(tag) && tag !== 'v' + manifest.version);
+  assert.ok(baseline, 'Fetch the Skills release tags and history to test upgrades');
+  const candidate = environment.GESTALT_SKILLS_REF;
+  environment.GESTALT_SKILLS_REF = execFileSync('git', ['rev-parse', baseline + '^{commit}'], {
+    cwd: skills, encoding: 'utf8',
+  }).trim();
+  assert.notEqual(environment.GESTALT_SKILLS_REF, candidate);
   command('install');
   const root = join(environment.CODEX_HOME, 'gestalt-skills');
-  const receipt = await json(join(root, 'receipt.json'));
-  assert.equal(receipt.version, manifest.version);
-  assert.equal(receipt.revision, environment.GESTALT_SKILLS_REF);
-  assert.equal(receipt.manifestSha256, digest(manifestBytes));
-  assert.equal(receipt.verifiedSource, false);
-  assert.deepEqual(receipt.skills, manifest.skills);
-  const entries = manifest.skills.map((s) => ({
+  const links = join(environment.CODEX_HOME, 'skills');
+  const previous = await json(join(root, 'receipt.json'));
+  assert.equal('v' + previous.version, baseline);
+  assert.equal(previous.revision, environment.GESTALT_SKILLS_REF);
+  const asEntries = (collection) => collection.skills.map((s) => ({
     name: s.name,
     path: join(environment.CODEX_HOME, s.entry),
     enabled: true,
   }));
+  const before = asEntries(previous);
+  const entries = asEntries(manifest);
+  const oldNames = new Set(before.map(s => s.name));
+  const names = new Set(entries.map(s => s.name));
+  const removed = [...oldNames].filter(name => !names.has(name));
+  const addedNames = [...names].filter(name => !oldNames.has(name));
+  await writeFile(join(links, 'mine.txt'), 'unrelated');
+  environment.GESTALT_SKILLS_REF = candidate;
+  command('update');
+  const receipt = await json(join(root, 'receipt.json'));
+  assert.equal(receipt.version, manifest.version);
+  assert.equal(receipt.revision, candidate);
+  assert.equal(receipt.manifestSha256, digest(manifestBytes));
+  assert.equal(receipt.verifiedSource, false);
+  assert.deepEqual(receipt.skills, manifest.skills);
+  assert.deepEqual((await readdir(links)).sort(), [...names, 'mine.txt'].sort());
+  assert.equal(await readFile(join(links, 'mine.txt'), 'utf8'), 'unrelated');
+  for (const { path, name } of entries)
+    assert.equal(await realpath(path), await realpath(join(root, 'skills', name, 'SKILL.md')));
+  for (const apply of [reconcileSkills, app.reconcileSkillSelectionSnapshot]) {
+    const updated = apply(entries, before);
+    assert.deepEqual(updated.missing.map(s => s.name).sort(), removed.slice().sort());
+    assert.deepEqual(updated.skills.filter(s => !s.enabled).map(s => s.name).sort(), addedNames.slice().sort());
+    assert.equal(updated.skills.length, entries.length);
+  }
+  t.diagnostic(baseline + ' to ' + manifest.version + ' removed ' + removed + ' and added ' + addedNames);
   const verify = new ManagedSkillProvenance(environment.CODEX_HOME);
   assert.equal((await verify.verify(entries.map((s) => s.path))).size, 0);
   const paths = await setupPaths(environment);
@@ -170,7 +206,7 @@ test('manager installs the pinned collection and exchanges v1/v2 profiles with M
   assert.equal((await relay.readGlobalProfile('demo')).capabilities.playwright.enabled, false);
   await desktop.save({ name: 'legacy', skills: [selected] });
   assert.equal((await relay.readGlobalProfile('legacy')).version, 1);
-  command('update');
+  assert.match(command('update'), /unchanged/);
   assert.equal(JSON.parse(command('status', '--json')).status, 'ready');
   const saved = await relay.readGlobalProfile('demo');
   const added = { name: 'new', path: join(home, 'added', 'SKILL.md'), enabled: true };

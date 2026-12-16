@@ -1,6 +1,5 @@
 import path from 'node:path';
 import { rebindPluginSkills } from './plugin-skill-paths.ts';
-import activation from './skill-activation.json' with { type: 'json' };
 
 export interface SkillEntry { readonly path: string; readonly name: string; readonly enabled: boolean }
 export interface CatalogSkill extends SkillEntry {
@@ -10,6 +9,7 @@ export interface CatalogSkill extends SkillEntry {
   readonly brandColor?: string;
   readonly dependencies?: readonly { type: string; value: string; description?: string }[];
   readonly verified?: boolean;
+  readonly conditional?: true;
 }
 export interface SkillProfile {
   readonly name: string;
@@ -95,7 +95,9 @@ export function reconcileSkills(catalog: readonly CatalogSkill[], selection?: re
 
 /** None keeps only mandatory Gestalt skills. Capability skills remain optional. */
 export function profileSkillRules(catalog: readonly CatalogSkill[], selection?: readonly SkillEntry[]) {
-  const mandatory = (skill: CatalogSkill) => managedSkill(skill) && !activation.conditional.includes(skill.name);
+  // Legacy plugins lack metadata. Host capability checks still own these two skills.
+  const mandatory = (skill: CatalogSkill) => managedSkill(skill) && !skill.conditional &&
+    skill.name !== 'gestalt:serena' && skill.name !== 'gestalt:playwright';
   if (selection === undefined) return { rules: catalog.map(skill => ({ path: skill.path, enabled: mandatory(skill) })), missing: [] };
   const { skills, missing } = reconcileSkills(catalog, selection);
   const fixed = catalog.filter(mandatory);

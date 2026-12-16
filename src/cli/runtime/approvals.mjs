@@ -23,6 +23,7 @@ function managedMcpApprovals(config, owner) {
   return result;
 }
 
+// BEGIN SHARED approval-overrides
 function managedMcpOverrides(config, baseline, owner) {
   const object = value => value && typeof value === 'object' && !Array.isArray(value);
   const omitAbsent = value => Array.isArray(value) ? value.map(omitAbsent) : object(value) ?
@@ -56,5 +57,6 @@ function managedMcpOverrides(config, baseline, owner) {
   }
   return result;
 }
+// END SHARED approval-overrides
 
 export { managedToolApproval, isGestaltManagedMcp, managedMcpApprovals, managedMcpOverrides };

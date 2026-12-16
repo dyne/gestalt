@@ -111,6 +111,7 @@ const changed = (before, after, path = []) => {
 };
 changed(config, expected);
 if (!changes.length) return source;
+// BEGIN SHARED configuration-tables
 // Insert into ordinary tables without discarding comments or formatting.
 // Inline and dotted table definitions fall back to semantic serialization.
 let output = source;
@@ -164,5 +165,6 @@ const canonical = value => JSON.stringify(value, (_key, item) =>
 try {
   if (canonical(parse(output)) !== canonical(expected)) output = stringify(expected);
 } catch { output = stringify(expected); }
+// END SHARED configuration-tables
 return output;
 }

@@ -94,6 +94,42 @@ for (const [columns, rows] of [[80, 24], [52, 16]]) test(`the skill editor toggl
   } finally { press('\x03'); }
 });
 
+test('a custom home imports a named profile only as a draft until explicitly saved', { timeout: 8000 }, async t => {
+  const { press, frame } = mockTerminal(t, 80, 24);
+  const skill = { name: 'Atlas', path: path.resolve('atlas/SKILL.md'), enabled: true };
+  const writes = [], reads = [];
+  const editor = editProfiles({
+    list: async () => ({ profiles: [], warnings: [] }),
+    defaults: async () => undefined,
+    discover: async () => ({ skills: [{ ...skill, enabled: false }], warnings: [] }),
+    fromDefault: async name => { reads.push(name); return { name, skills: [skill], browser: true }; },
+    save: async profile => { writes.push(profile); }, delete: async () => false,
+  });
+  try {
+    await frame(/Empty home/);
+    assert.deepEqual(reads, []);
+    press('\x0f');
+    await frame(/› New profile/);
+    press('\x1b[B');
+    await frame(/› Import from/);
+    press('\r');
+    await frame(/Profile in/);
+    press('source');
+    press('\r');
+    await frame(/Imported source as a draft/);
+    assert.deepEqual(reads, ['source']);
+    assert.deepEqual(writes, []);
+    press('\x13');
+    await frame(/Save as/);
+    press('destination');
+    press('\r');
+    await frame(/Saved destination/);
+    assert.deepEqual(writes, [{ name: 'destination', skills: [skill], browser: true }]);
+    press('\x1b');
+    await editor;
+  } finally { press('\x03'); }
+});
+
 for (const sandbox of ['elevated', 'mxc', 'cancel']) test(`the Windows profile picker handles ${sandbox}`, { timeout: 8000 }, async t => {
   const { press, frame } = mockTerminal(t, 52, 16);
   const profile = { name: 'work', skills: [] };

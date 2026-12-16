@@ -1,6 +1,11 @@
 name: Gestalt integration
 
 on:
+  workflow_call:
+    inputs:
+      helper:
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       agents:
@@ -20,14 +25,15 @@ jobs:
   integration:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Keep these independent of historical compatibility checks.
+    env:
+      AGENTS_SHA: ${{ inputs.agents || '6b40559253b945bb6e516537d40c6a55f7b520b5' }}
+      MOBILE_SHA: ${{ inputs.mobile || '335d8628e9633755749c216bf973daf06cc40d8e' }}
+      SKILLS_SHA: ${{ inputs.skills || '5e22bb6e5d48c546888565bfa0af1bbbced4eb53' }}
     steps:
       - name: Require immutable peer revisions
-        env:
-          AGENTS: ${{ inputs.agents }}
-          MOBILE: ${{ inputs.mobile }}
-          SKILLS: ${{ inputs.skills }}
         run: |
-          for ref in "$AGENTS" "$MOBILE" "$SKILLS"; do
+          for ref in "$AGENTS_SHA" "$MOBILE_SHA" "$SKILLS_SHA"; do
             [[ "$ref" =~ ^[0-9a-f]{40}$ ]] || exit 1
           done
       - uses: actions/checkout@v6
@@ -37,19 +43,19 @@ jobs:
       - uses: actions/checkout@v6
         with:
           repository: dyne/gestalt-agents
-          ref: ${{ inputs.agents }}
+          ref: ${{ env.AGENTS_SHA }}
           path: gestalt-agents
           persist-credentials: false
       - uses: actions/checkout@v6
         with:
           repository: dyne/gestalt-mobile
-          ref: ${{ inputs.mobile }}
+          ref: ${{ env.MOBILE_SHA }}
           path: gestalt-mobile
           persist-credentials: false
       - uses: actions/checkout@v6
         with:
           repository: dyne/gestalt-skills
-          ref: ${{ inputs.skills }}
+          ref: ${{ env.SKILLS_SHA }}
           path: gestalt-skills
           fetch-depth: 0
           persist-credentials: false
@@ -60,5 +66,20 @@ jobs:
       - run: python3 gestalt-skills/scripts/package.py check
       - run: npm ci && npm run build:server
         working-directory: gestalt-mobile
-      - run: npm ci && node scripts/embed-skill-manifest.mjs --check && npm run build:cli && npm run test:ecosystem
+      - run: npm ci && node scripts/embed-launcher.mjs --check && npm run build:cli
+        working-directory: gestalt
+      - uses: actions/download-artifact@v6
+        if: inputs.helper != ''
+        with:
+          name: ${{ inputs.helper }}
+          path: gestalt/dist/cli/native
+      - name: Exercise the packaged CLI with the target-built helper
+        if: inputs.helper != ''
+        run: npm run build:package && npm run test:ecosystem
+        working-directory: gestalt
+        env:
+          GESTALT_TEST_NPM_PACKAGE: '1'
+      - name: Exercise the compiled CLI
+        if: inputs.helper == ''
+        run: npm run test:ecosystem
         working-directory: gestalt

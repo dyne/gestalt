@@ -15,6 +15,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  integration:
+    needs: native-package-helper
+    permissions:
+      contents: read
+    uses: ./.github/workflows/gestalt-integration.yml
+    with:
+      helper: gestalt-package-win32-x64
+
   native-package-helper:
     name: Build Windows x64 delivery helper
     runs-on: windows-latest
@@ -44,7 +52,7 @@ jobs:
           if-no-files-found: error
 
   build:
-    needs: native-package-helper
+    needs: [native-package-helper, integration]
     outputs:
       manager-version: ${{ steps.manager-version.outputs.version }}
     runs-on: ubuntu-latest

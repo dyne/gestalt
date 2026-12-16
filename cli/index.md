@@ -50,7 +50,10 @@ Use the arrow keys to move, **Space** to toggle a skill, and **/** to filter by
 skill name or description. **Ctrl+O** switches profiles and **Ctrl+S** saves.
 The first save asks for a profile name. The manager and Mobile share
 `$GESTALT_HOME/skill-profiles/` (default `~/.gestalt/skill-profiles/`).
-A custom home has its own profiles. Copy selected YAML files explicitly to migrate.
+A custom home has its own profiles. Press **Ctrl+O**, choose **Import from
+~/.gestalt** and enter a saved profile name to preview it. Review the selection
+and browser setting, then press **Ctrl+S** and choose a destination name.
+The original file remains in the default home.
 `--skill-profile` selects skills. The browser checkbox records Mobile consent.
 For CLI browser access, select a Codex `--profile` as described below.
 

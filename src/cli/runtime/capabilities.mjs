@@ -288,6 +288,7 @@ const sessionHook = context => ['SessionStart', 'SubagentStart'].map(event => {
       hooks: [{ type: 'command', timeout: 2, command: startupHook }] }] : []),
     { hooks: [{ type: 'command', timeout: globalThis.process.platform === 'win32' ? 120 : 2, command }] }])}`;
 });
+// BEGIN SHARED capability-discovery
 async function trustedHooks(selected) {
   const listing = await snapshot(selected, true);
   const handlers = listing.data?.find(entry => entry.cwd === cwd)?.hooks ?? [];
@@ -324,6 +325,7 @@ const usableGuidance = async entry => {
 };
 const common = state && !remote && state.config?.skills?.include_instructions !== false && state.config?.features?.hooks === true;
 const startupNotice = reason => process.stderr.write(`gestalt: startup guidance unavailable (${reason}); retaining legacy instructions\n`);
+// END SHARED capability-discovery
 // The selected native skill catalog identifies the installed package. Never
 // select a cache version by directory order or consult a source checkout.
 async function selectedStartupHook() {
@@ -425,6 +427,7 @@ async function selectedStartupHook() {
   } catch { startupNotice('invalid-contract-or-instructions'); }
 }
 startupHook = await selectedStartupHook();
+// BEGIN SHARED browser-consent
 // Managed browser consent is native named-profile state, independent of
 // package installation and of the supervisor's later activation request.
 const playwrightName = 'gestalt-playwright';
@@ -446,6 +449,7 @@ const refreshPlaywrightConsent = async () => {
 const playwrightAliases = Object.entries(servers).filter(([name, config]) => name !== playwrightName &&
   config.command === manager && config.args?.[0] === 'playwright' && config.args?.[1] === 'mcp').map(([name]) => name);
 if (playwrightAliases.length) aliases.push(`mcp_servers=${toml(Object.fromEntries(playwrightAliases.map(name => [name, { enabled: false }])))}`);
+// END SHARED browser-consent
 
 // The browser's host controller belongs to its native component milestone.
 // Consent does not manufacture a working controller in this core artifact.

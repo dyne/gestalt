@@ -18,6 +18,7 @@ const plain = path => {
 const owned = server => server && !server.url && typeof server.command === 'string' &&
   isAbsolute(server.command) && canonical(server.command) === executable &&
   Array.isArray(server.args) && JSON.stringify(server.args) === '["xerj","mcp"]';
+// BEGIN SHARED retirement
 const related = (name, server) => /xerj/i.test(name) || server?.args?.[0] === 'xerj';
 const stable = value => JSON.stringify(value, (_key, item) => item && typeof item === 'object' && !Array.isArray(item)
   ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]])) : item);
@@ -86,5 +87,6 @@ if (home && exists(join(home, 'run'))) {
     if (readFileSync(file).includes(Buffer.from('--xerj'))) notice('restart descriptors');
   }
 }
+// END SHARED retirement
 return [...notices];
 }

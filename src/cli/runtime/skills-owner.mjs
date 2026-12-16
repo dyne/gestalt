@@ -41,6 +41,7 @@ function canonicalHome(file) {
   return resolved;
 }
 
+// BEGIN SHARED collection-inventory
 function treeFiles(directory, prefix = '', directories = []) {
   plainDirectory(directory);
   const files = [];
@@ -96,6 +97,7 @@ function writeOwner() {
 function ownsCandidate() {
   try { return json(path.join(root, 'receipt.json')).transactionId === owner.token; } catch { return false; }
 }
+// END SHARED collection-inventory
 // The journal lives under the lock and precedes any visible mutation. Recovery
 // handles process termination too; no stale PID is ever signalled or stolen.
 function rollback() {
@@ -120,6 +122,7 @@ function rollback() {
     if (before !== null) fs.symlinkSync(before, file, globalThis.process.platform === 'win32' ? 'junction' : 'dir');
   }
 }
+// BEGIN SHARED collection-journal
 function validateOwner(record) {
   if (record?.schemaVersion !== 1 || !Number.isSafeInteger(record.pid) || record.pid < 1
       || !/^[a-f0-9]{48}$/.test(record.token) || record.home !== home) fail('skills lock has unknown ownership; inspect .gestalt-skills.lock before retrying');
@@ -138,6 +141,7 @@ function releaseLock() {
   fs.rmSync(lock, { recursive: true });
   held = false;
 }
+// END SHARED collection-journal
 function acquireLock() {
   const transfer = path.join(home, '.gestalt-skills-transfer.lock');
   if (exists(transfer)) fail('a skills transfer is active or retained; inspect its transaction before maintenance');

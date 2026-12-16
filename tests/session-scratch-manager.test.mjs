@@ -43,11 +43,12 @@ if(args[0]==='app-server'){
   const payload={hook_event_name:h.event,session_id:${JSON.stringify(rootThread)},cwd:context?.workspacePath,source:process.env.FIXTURE_SOURCE||'startup',agent_id:${JSON.stringify(childThread)}};
   const r=spawnSync('bash',['-c',h.command],{input:JSON.stringify(payload),env:process.env,encoding:'utf8',timeout:5000});results.push(r.status);if(r.status!==0){process.stderr.write(r.stderr);process.exit(91);}
  }
- fs.writeFileSync(log,JSON.stringify({args,stdin,context,hookExits:results,environment:Object.fromEntries(['GESTALT_SESSION_TMP_CONTEXT','TMPDIR','TMP','TEMP'].map(k=>[k,process.env[k]]))}));
+ fs.writeFileSync(log,JSON.stringify({args,stdin,context,hookExits:results,environment:Object.fromEntries(['GESTALT_SESSION_TMP_CONTEXT','TMPDIR','TMP','TEMP','IMPECCABLE_HOME'].map(k=>[k,process.env[k]]))}));
  process.stdout.write('NATIVE_STDOUT\\n');});
 }
 `,{mode:0o700});
   const env={...process.env,HOME:home,CODEX_HOME:codexHome,GESTALT_HOME:managed,GESTALT_STARTUP_DIAGNOSTICS_DONE:'1',PATH:bin+':'+process.env.PATH};
+  delete env.IMPECCABLE_HOME;
   if(Object.hasOwn(env,'GESTALT_SESSION_TMP_CONTEXT'))for(const key of ['GESTALT_SESSION_TMP_CONTEXT','TMPDIR','TMP','TEMP'])delete env[key];
   const invoke=async(args,source='startup',overrides={})=>{
     const child=spawn('bash',[manager,'cli','--',...args],{cwd:root,env:{...env,FIXTURE_SOURCE:source,...overrides},stdio:['pipe','pipe','pipe']});
@@ -74,6 +75,7 @@ test('public manager preserves native selectors/images/permissions/stdin and pub
     assert.deepEqual(value.args.slice(1,1+args.length),args);assert.equal(value.stdin,'original stdin bytes\n');
     assert.deepEqual(value.hookExits,[0,0]);assert.equal(value.context.workspacePath,workspace);
     for(const key of ['TMPDIR','TMP','TEMP'])assert.equal(value.environment[key],value.context.runtime.directory);
+    assert.equal(value.environment.IMPECCABLE_HOME,join(value.context.runtime.directory,'impeccable'));
     assert.ok(Buffer.byteLength(value.environment.TMPDIR)<=48);
     const marker=JSON.parse(await readFile(value.context.markerPath,'utf8'));
     assert.deepEqual(marker.providerThreads,[{provider:'codex',threadId:rootThread},{provider:'codex',threadId:childThread}]);
@@ -89,6 +91,7 @@ test('public manager preserves native selectors/images/permissions/stdin and pub
 test('public manager reports unselected workspace without inventing an owner or changing native argv',{timeout:30000},async t=>{
   const f=await fixture(t),args=['resume','--last','MANAGER_FIXTURE_PROMPT'];const {value,stderr}=await f.run(args);
   assert.equal(value.context,null);assert.deepEqual(value.args.slice(1,1+args.length),args);assert.match(stderr,/no selected workspace/);
+  assert.equal(value.environment.IMPECCABLE_HOME,undefined);
   await assert.rejects(stat(join(f.root,'tmp')),{code:'ENOENT'});
 });
 

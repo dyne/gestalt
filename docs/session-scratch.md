@@ -11,6 +11,13 @@ It derives `TMPDIR`, `TMP` and `TEMP` from the validated runtime root (v2), or
 the workspace owner directory for retained v1 contexts. It never
 repairs a marker or falls back from invalid managed context to OS scratch.
 
+For Codex sessions with validated scratch, the CLI and Mobile app-server
+launchers default `IMPECCABLE_HOME` to the `impeccable` directory under that
+session's temporary root. This lets the Impeccable skill cache its engine
+without granting write access to the user's home. A new session may need
+network access for the first download. An explicit `IMPECCABLE_HOME` or
+`IMPECCABLE_BIN` is preserved and must be accessible under the selected permissions.
+
 New POSIX CLI/service and Mobile owners bind durable workspace metadata to an
 exclusive physical `<canonical /tmp>/gs-<uid>/<20 random hex digits>` payload
 directory. The private canonical root is inode-bound and capped at 48 encoded

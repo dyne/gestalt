@@ -99,6 +99,7 @@ for (const discovery of [true, false]) test(`host capability composition preserv
   assert.deepEqual(actual.slice(1, 5), original.slice(0, 4));
   assert.deepEqual(Buffer.concat(f.nativeInput), f.input); assert.deepEqual(Buffer.concat(f.out), Buffer.from([255, 0, 13, 10]));
   assert.equal(launched.environment.RETAINED, 'kept'); assert.equal(launched.environment.TMPDIR, 'operator-tmp-value');
+  assert.equal(launched.environment.IMPECCABLE_HOME, undefined);
   assert.match(Buffer.concat(f.err).toString(), /native-stderr/); assert.equal(f.commands.unknown.length, 0);
   assert.equal(actual.filter(value => value === 'operator-model').length, 1);
 });

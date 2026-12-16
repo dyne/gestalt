@@ -34,7 +34,7 @@ delete environment.GESTALT_LAUNCH_SKILL_RULES;
 let cliOwned=false,scratchApi;
 if(Object.hasOwn(environment,scratchNames[0])) {
  scratchApi={scratchEnvironment,scratchJson,scratchBorrow,scratchRelease};
- Object.assign(environment,scratchApi.scratchEnvironment(environment));
+ Object.assign(environment,scratchApi.scratchEnvironment(environment, { codexSession: true }));
  cliOwned=scratchApi.scratchJson(JSON.parse(environment.GESTALT_SESSION_TMP_CONTEXT).markerPath).ownerKind==='cli-session';
 }
 // These are required runtime queries, not default read-only diagnostics. Keep

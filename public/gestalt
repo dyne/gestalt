@@ -260,10 +260,15 @@ function scratchContext(environment = process.env, allowReleased = false) {
   }
   return context;
 }
-function scratchEnvironment(environment = process.env) {
+function scratchEnvironment(environment = process.env, { codexSession = false } = {}) {
   const context = scratchContext(environment);
-  const directory=context && scratchTemporaryDirectory(context);
-  return context ? { ...environment, TMPDIR: directory, TMP: directory, TEMP: directory } : { ...environment };
+  if (!context) return { ...environment };
+  const directory = scratchTemporaryDirectory(context);
+  const result = { ...environment, TMPDIR: directory, TMP: directory, TEMP: directory };
+  // Impeccable otherwise downloads its engine into the sandboxed user's home.
+  if (codexSession && !result.IMPECCABLE_HOME)
+    result.IMPECCABLE_HOME = scratchPath.join(directory, 'impeccable');
+  return result;
 }
 function scratchDiscoveryEnvironment(environment = process.env) {
   const result = { ...environment };
@@ -5004,7 +5009,7 @@ if(Object.hasOwn(environment,scratchNames[0])) {
  const source=(await readFile(manager,'utf8')).match(/^\/\/ BEGIN SESSION SCRATCH RUNTIME\n([\s\S]*?)^\/\/ END SESSION SCRATCH RUNTIME/m);
  if(!source)throw Error('managed scratch runtime missing');
  scratchApi=new Function('require',source[1]+'\nreturn {scratchEnvironment,scratchJson,scratchBorrow,scratchRelease,scratchStopped};')(createRequire(import.meta.url));
- Object.assign(environment,scratchApi.scratchEnvironment(environment));
+ Object.assign(environment,scratchApi.scratchEnvironment(environment, { codexSession: true }));
  cliOwned=scratchApi.scratchJson(JSON.parse(environment.GESTALT_SESSION_TMP_CONTEXT).markerPath).ownerKind==='cli-session';
 }
 const discoveryEnvironment={...environment};
@@ -6033,7 +6038,7 @@ const {managedMcpApprovals,managedMcpOverrides} = runInNewContext(policy[1]+'\n(
 const owner = {manager:process.env.GESTALT_MANAGER_BIN ?? manager,codexHome:process.env.CODEX_HOME};
 const source = readFileSync(manager,'utf8').match(/^\/\/ BEGIN SESSION SCRATCH RUNTIME\n([\s\S]*?)^\/\/ END SESSION SCRATCH RUNTIME/m);
 if (!source) throw new Error('Managed subprocess runtime missing');
-const {scratchSpawnProgram} = new Function('require',source[1]+'\nreturn {scratchSpawnProgram};')(createRequire(import.meta.url));
+const {scratchSpawnProgram,scratchEnvironment} = new Function('require',source[1]+'\nreturn {scratchSpawnProgram,scratchEnvironment};')(createRequire(import.meta.url));
 // Keep a live leader until the entire owned group is stopped. Native exit and
 // closed output pipes must not cancel escalation for resistant descendants.
 const supervisor = `const {spawn}=require('node:child_process');
@@ -6049,7 +6054,7 @@ process.stdin.pipe(child.stdin);process.stdin.on('end',stop);child.stdin.on('err
 child.once('error',()=>{process.send?.({exitCode:127});stop();});
 child.once('exit',code=>{process.send?.({exitCode:code??1});stop();});`;
 const child = scratchSpawnProgram(supervisor,[native,JSON.stringify(['app-server',...args])],
-  {stdio:['pipe','pipe','inherit','ipc'],detached:true,label:'gestalt-codex-lifetime'});
+  {env:scratchEnvironment(process.env, { codexSession: true }),stdio:['pipe','pipe','inherit','ipc'],detached:true,label:'gestalt-codex-lifetime'});
 let nativeExitCode;
 child.on('message',message=>{if(Number.isInteger(message?.exitCode))nativeExitCode=message.exitCode;});
 const pending = new Map(),reads = new Set(),prefix = 'gestalt-approvals-'+randomUUID()+'-';

@@ -29,7 +29,7 @@ jobs:
     env:
       AGENTS_SHA: ${{ inputs.agents || 'dd6ca7e9a1f892a61d762f7eb0cd7736062648dc' }}
       MOBILE_SHA: ${{ inputs.mobile || '335d8628e9633755749c216bf973daf06cc40d8e' }}
-      SKILLS_SHA: ${{ inputs.skills || '5e22bb6e5d48c546888565bfa0af1bbbced4eb53' }}
+      SKILLS_SHA: ${{ inputs.skills || '9c67a87eaf96d7b02985f3913fef62f8cc1d2cff' }}
     steps:
       - name: Require immutable peer revisions
         run: |

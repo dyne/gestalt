@@ -1,11 +1,11 @@
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { realpath } from 'node:fs/promises';
+import { readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import type { CommandInvocation, CommandStreams } from '../contracts.ts';
 import { RuntimeCommands, diagnosticEnvironment } from '../runtime/commands.ts';
 import { managedChild } from '../runtime/child.ts';
-import { SetupContext, setupPaths } from '../setup/context.ts';
+import { SetupContext, setupPaths, optionalStat } from '../setup/context.ts';
 import { manageSkills } from '../runtime/skills-owner.mjs';
 import { record, skillKey, validSkillPath, type CatalogSkill } from './model.ts';
 import type { Catalog } from './tui.ts';
@@ -50,6 +50,36 @@ export function skillCatalog(result: unknown, cwd: string): Catalog {
       warnings.push(`Multiple enabled providers for the same skill name (${[...names].sort().join(', ')}). Review your skill profile for overlapping triggers.`);
   }
   return { skills: [...skills.values()].sort((a, b) => a.path.localeCompare(b.path)), warnings };
+}
+
+/** Treat the versioned plugin's activation policy as a restriction only. */
+export async function installedActivation(codexHome: string, catalog: Catalog): Promise<Catalog> {
+  const cache = path.join(codexHome, 'plugins', 'cache');
+  const policies = new Map<string, Set<string>>();
+  const skills: CatalogSkill[] = [];
+  for (const skill of catalog.skills) {
+    const parts = path.relative(cache, skill.path).split(path.sep);
+    const [market, plugin, version, directory, name, file] = parts;
+    if (parts.length !== 6 || !market || market === '..' || plugin !== 'gestalt' || !version ||
+        !/^\d+\.\d+\.\d+$/.test(version) || directory !== 'skills' || file !== 'SKILL.md' ||
+        skill.name !== 'gestalt:' + name) {
+      skills.push(skill);
+      continue;
+    }
+    const policy = path.join(cache, market, plugin, version, 'skill-activation.json');
+    if (!policies.has(policy)) {
+      const info = await optionalStat(policy);
+      if (info && (!info.isFile() || info.size > 16384)) throw new Error('Invalid Gestalt activation file.');
+      const data = info ? record(JSON.parse(await readFile(policy, 'utf8'))) : { schemaVersion: 1, conditional: [] };
+      const names = data?.conditional;
+      if (data?.schemaVersion !== 1 || Object.keys(data).length !== 2 || !Array.isArray(names) ||
+          names.some(n => typeof n !== 'string' || !/^gestalt:[a-z0-9]+(?:-[a-z0-9]+)*$/.test(n)) ||
+          new Set(names).size !== names.length) throw new Error('Invalid Gestalt activation metadata.');
+      policies.set(policy, new Set(names));
+    }
+    skills.push(policies.get(policy)?.has(skill.name) ? { ...skill, conditional: true } : skill);
+  }
+  return { ...catalog, skills };
 }
 
 /** Query a short-lived app server using Gestalt's normal Codex home. */
@@ -103,6 +133,7 @@ export async function discoverSkills(invocation: CommandInvocation, streams: Com
       clearTimeout(force);
     }
   }
+  catalog = await installedActivation(paths.codexHome, catalog);
   let report = '';
   const context = new SetupContext(invocation, { ...streams, stdout: async bytes => { report += Buffer.from(bytes); } }, paths, '1');
   if (await manageSkills(context, 'status', 'json') !== 0) return catalog;

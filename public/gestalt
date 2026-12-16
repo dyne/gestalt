@@ -1250,7 +1250,7 @@ JS
 }
 
 install_serena() {
-  local version=${1:-$MANAGED_SERENA_VERSION} prune=${2:-false} os cpu target asset base expected actual listing candidate
+  local version=${1:-$MANAGED_SERENA_VERSION} prune=${2:-false} os cpu target asset base expected actual listing candidate previous
   [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die 'Serena release must be a stable VERSION (major.minor.patch)'
   require_command node
   require_command curl
@@ -1391,7 +1391,15 @@ PYTHON
   rm -rf -- "$candidate/probe" "$candidate/probe-workspace" "${candidate:?}/home" "$candidate/tmp" "$candidate/cache"
   rm -f -- "$candidate/uv.tar.gz" "$candidate/uv.sha256"
   log "installed Serena $version with uv $MANAGED_UV_VERSION and Python 3.13"
-  if [[ $prune == true ]]; then prune_serena_releases; fi
+  if [[ $prune == true ]]; then
+    prune_serena_releases
+  else
+    for previous in "$gestalt_home"/serena/release-*; do
+      [[ -d $previous && $previous != "$candidate" && ! -L $previous ]] || continue
+      log "Serena sessions and workspace environments can reference older interpreters. After shutdown, keep only the current release with: gestalt serena update $version --prune-offline"
+      break
+    done
+  fi
 }
 
 # Called only with the installation lock and explicit offline authorization.
@@ -1506,9 +1514,12 @@ async function backend(workspace,executablePath,ownership) {
       spawnSync('ps',['-o','lstart=','-p',String(process.pid)],{encoding:'utf8',timeout:2000}).stdout.trim();
     ownership={...ownership,pid:process.pid,group:process.pid,identity};
   }
-  const d=installed(),chrome=browser(executablePath);
+  const chrome=browser(executablePath);
   if(!chrome.ready)fail('Playwright Chrome unavailable; install Chrome outside Gestalt');
+  // Claim the workspace before selecting a release, so an update observes
+  // either this lease or a client that will read the new descriptor.
   const layout=workspaceLayout(workspace);acquire(layout,ownership);
+  const d=installed();
   const config=path.join(layout.lease,'config.json'),browserEnv=browserEnvironment();
   fs.writeFileSync(config,JSON.stringify({browser:{browserName:'chromium',userDataDir:layout.userDataDir,
     launchOptions:{executablePath:chrome.executable,headless:true,chromiumSandbox:true,env:browserEnv}},
@@ -1767,9 +1778,26 @@ async function catalog(executable) {
     send({jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:'2024-11-05',capabilities:{},clientInfo:{name:'gestalt-install-probe',version:'1'}}});
   });
 }
-// Called under .install-lock. Only --prune-offline authorizes removal.
+// A browser may load files lazily. Treat incomplete leases and unreadable
+// workspace state as in use, and recheck on the next update.
+function browserClientsPresent() {
+  try {
+    if (fs.readdirSync(root).some(name=>name.startsWith('.probe-'))) return true;
+    const workspaces=safe(path.join(root,'workspaces'));
+    let entries;
+    try { entries=fs.readdirSync(workspaces,{withFileTypes:true}); }
+    catch (error) { return error.code!=='ENOENT'; }
+    return entries.some(entry=>{
+      if (!entry.isDirectory()) return entry.isSymbolicLink();
+      const names=fs.readdirSync(safe(path.join(workspaces,entry.name)));
+      return names.includes('lease') || names.includes('recovering');
+    });
+  } catch { return true; }
+}
+// Called under .install-lock after validating or publishing the active release.
 function checkInactiveReleases(prune) {
   const active = installed();
+  const busy = !prune && browserClientsPresent();
   let retained = 0;
   for (const entry of fs.readdirSync(root,{withFileTypes:true})) {
     const match = /^release-(\d+\.\d+\.\d+)-[A-Za-z0-9]{6}$/.exec(entry.name);
@@ -1786,7 +1814,7 @@ function checkInactiveReleases(prune) {
       if (manifest.private !== true || manifest.dependencies?.['@playwright/mcp'] !== match[1] ||
           pkg.version !== match[1] || pin?.version !== match[1] || !integrity.test(pin.integrity)) continue;
     } catch { continue; }
-    if (!prune) { retained++; continue; }
+    if (busy) { retained++; continue; }
     try { fs.rmSync(candidate,{recursive:true}); }
     catch { fail('Playwright release is active, but inactive release cleanup failed: '+entry.name); }
     console.error('gestalt: removed inactive Playwright release '+entry.name);
@@ -1866,7 +1894,7 @@ async function install(version, prune) {
 }
 (async()=>{
   safe(root);
-  if (['help','-h','--help'].includes(action)) { console.log('Usage: gestalt playwright install [VERSION] | update [VERSION] [--prune-offline] | version [--json] | doctor [--json] [--launch] [--cwd ROOT] [--executable-path PATH] | mcp --cwd ROOT [--executable-path PATH]\nStop all managed Playwright clients before using --prune-offline to keep only the active release. Install adds missing system Chrome on Debian amd64. Chrome is externally maintained; update, startup and doctor never download it. --launch tests a disposable local page.'); return; }
+  if (['help','-h','--help'].includes(action)) { console.log('Usage: gestalt playwright install [VERSION] | update [VERSION] [--prune-offline] | version [--json] | doctor [--json] [--launch] [--cwd ROOT] [--executable-path PATH] | mcp --cwd ROOT [--executable-path PATH]\nUpdates remove inactive releases when idle. Stop all managed Playwright clients before using --prune-offline to override stale leases. Install adds missing system Chrome on Debian amd64. Chrome is externally maintained; update, startup and doctor never download it. --launch tests a disposable local page.'); return; }
   if (['install','update'].includes(action)) {
     const prune = action === 'update' && args.at(-1) === '--prune-offline';
     if (prune) args.pop();
@@ -1886,8 +1914,9 @@ async function install(version, prune) {
     const result={schemaVersion:1,contractVersion:1,ready:pkg.ready&&chrome.ready&&node,package:pkg,chrome,node:{ready:node,version:process.versions.node},...(workspace?{workspace:workspaceLayout(workspace)}:{})};
     result.browserTest='not-run';
     if(launch && result.ready) {
-      let scratch;
+      let scratch, probe;
       try {
+        probe=fs.mkdtempSync(path.join(root,'.probe-'));
         const env=browserEnvironment();
         scratch=fs.mkdtempSync(path.join(env.TMPDIR||require('node:os').tmpdir(),'playwright-probe-'));
         const {chromium}=require(path.join(installed().release,'node_modules/playwright'));
@@ -1901,6 +1930,7 @@ async function install(version, prune) {
       finally {
         try{if(browserProbe)await browserProbe.close();}catch{result.browserTest='failed';result.ready=false;}
         browserProbe=null;
+        if(probe)fs.rmdirSync(probe);
         if(scratch)fs.rmSync(scratch,{recursive:true,force:true});
       }
     }

@@ -82,10 +82,12 @@ Their existence does not authorize Clean TMP to delete their parent directories.
   paths are deliberately confined to the candidate release. Interpreter/model
   installations retain their existing lifecycle.
 - Playwright reuses a matching validated release. A version change stages
-  `release-<version>-*` beside the active release. After stopping managed
-  browsers, `gestalt playwright update [VERSION] --prune-offline` removes
-  recognized inactive releases. Pin the installed version to prune without
-  contacting npm.
+  `release-<version>-*` beside the active release. Updates remove recognized
+  inactive releases when no browser leases, recovery or launch probes remain.
+  An idle repeat update also collects releases left by earlier sessions.
+  After stopping all managed browsers and probes, `gestalt playwright update
+  [VERSION] --prune-offline` overrides stale leases. Specify the installed
+  version to clean up without contacting npm.
 - Optional skills `.gestalt-skills-stage-*` and Agents `.gestalt-setup.*`
   checkout/install candidates, promoted beside persistent managed content.
 - Skill archive `.gestalt-skills.*`, profile `.gestalt-profile.*`, manager

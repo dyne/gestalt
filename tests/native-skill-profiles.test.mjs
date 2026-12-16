@@ -10,11 +10,27 @@ import { TerminalSimulator } from 'tuiuiu.js/testing';
 import { setupPaths } from '../src/cli/setup/context.ts';
 import { checkSkillProfileDirectories } from '../src/cli/skill-profiles/directories.ts';
 import { FileSkillProfiles } from '../src/cli/skill-profiles/store.ts';
-import { skillCatalog } from '../src/cli/skill-profiles/catalog.ts';
+import { installedActivation, skillCatalog } from '../src/cli/skill-profiles/catalog.ts';
 import { skillLaunchOptions } from '../src/cli/skill-profiles/launch-options.ts';
 import { profileSkillRules, reconcileSkills } from '../src/cli/skill-profiles/model.ts';
 import { editProfiles, pickProfile } from '../src/cli/skill-profiles/tui.ts';
 import { parseProfileYaml, serializeProfileYaml } from '../src/cli/skill-profiles/yaml.ts';
+
+test('activation follows each installed Agents release and cannot grant host capabilities', async t => {
+  const home = await mkdtemp(path.join(tmpdir(), 'gestalt-activation-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const root = path.join(home, 'plugins/cache/dyne-gestalt-agents/gestalt/3.0.0');
+  await mkdir(root, { recursive: true });
+  const entry = (base, name) => ({ name: 'gestalt:' + name, path: path.join(base, 'skills', name, 'SKILL.md'), enabled: true });
+  const catalog = { warnings: [], skills: [entry(root, 'future'), entry(root, 'serena'), entry(home, 'coding')] };
+  const enabled = async () => profileSkillRules((await installedActivation(home, catalog)).skills).rules.map(r => r.enabled);
+  assert.deepEqual(await enabled(), [true, false, true]);
+  const file = path.join(root, 'skill-activation.json');
+  await writeFile(file, JSON.stringify({ schemaVersion: 1, conditional: ['gestalt:future', 'gestalt:coding'] }));
+  assert.deepEqual(await enabled(), [false, false, true]);
+  await writeFile(file, JSON.stringify({ schemaVersion: 1, conditional: ['gestalt:future', 'gestalt:future'] }));
+  await assert.rejects(enabled, /Invalid Gestalt activation/);
+});
 
 function mockTerminal(t, columns, rows) {
   const terminal = new TerminalSimulator(columns, rows);

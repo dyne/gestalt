@@ -72,9 +72,15 @@ test('pinned and latest updates reuse the active package, real upgrades preserve
   assert.equal(f.run(['update','0.0.83']).status,0);
   assert.equal(f.run(['update']).status,0);assert.deepEqual(await f.active(),before);
   assert.equal((await readdir(join(f.home,'playwright'))).filter(n=>n.startsWith('release-')).length,1);
+  const lease=join(f.home,'playwright/workspaces/test/lease');
+  await mkdir(lease);
   await writeFile(join(f.base,'updated'),'');
   const upgrade=f.run(['update']);assert.equal(upgrade.status,0);assert.match(upgrade.stderr,/gestalt playwright update 0\.0\.84 --prune-offline/);
   const after=await f.active();assert.notEqual(before.release,after.release);await stat(before.release);assert.equal(await readFile(cookies,'utf8'),'retain');
+  await rm(lease,{recursive:true});
+  assert.equal(f.run(['update',after.version]).status,0);
+  await assert.rejects(stat(before.release),{code:'ENOENT'});
+  assert.equal(await readFile(cookies,'utf8'),'retain');
   const entries=(await readFile(f.log,'utf8')).trim().split('\n').map(JSON.parse);
   assert.equal(entries.length,7);
   for(const e of entries){assert.equal(e.env.PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD,'1');assert.equal(e.env.npm_config_ignore_scripts,'true');assert.equal(e.env.npm_config_engine_strict,'true');assert.equal(e.env.npm_config_registry,'https://registry.npmjs.org/');assert.equal(e.env.PLAYWRIGHT_MCP_PORT,undefined);assert.equal(e.env.NODE_OPTIONS,undefined);}
@@ -89,6 +95,7 @@ test('npm 12 singleton metadata supports install and latest update, ambiguous me
   await writeFile(metadata,JSON.stringify([release('0.0.84')]));
   const update=f.run(['update']);assert.equal(update.status,0,update.stderr);
   const active=await f.active();assert.equal(active.version,'0.0.84');
+  assert.equal((await readdir(join(f.home,'playwright'))).filter(n=>n.startsWith('release-')).length,1);
   for(const invalid of [[],[release('0.0.84'),release('0.0.85')],[{version:'0.0.85'}]]){
     await writeFile(metadata,JSON.stringify(invalid));
     const failed=f.run(['update']);assert.equal(failed.status,1);assert.match(failed.stderr,/invalid stable release metadata/);
@@ -101,6 +108,7 @@ test('a pinned update repairs missing dependencies even when the descriptor stil
   assert.equal(f.run(['version']).status,0);
   const repair=f.run(['update',before.version]);assert.equal(repair.status,0,repair.stderr);
   assert.notEqual((await f.active()).release,before.release);
+  await assert.rejects(stat(before.release),{code:'ENOENT'});
 });
 test('offline pruning keeps the validated active release, workspace data and unrecognized directories',async t=>{
   const f=await fixture(t);assert.equal(f.run(['install']).status,0);

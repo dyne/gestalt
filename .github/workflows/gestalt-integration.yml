@@ -1,0 +1,64 @@
+name: Gestalt integration
+
+on:
+  workflow_dispatch:
+    inputs:
+      agents:
+        description: gestalt-agents commit SHA
+        required: true
+      mobile:
+        description: gestalt-mobile commit SHA
+        required: true
+      skills:
+        description: gestalt-skills commit SHA
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Require immutable peer revisions
+        env:
+          AGENTS: ${{ inputs.agents }}
+          MOBILE: ${{ inputs.mobile }}
+          SKILLS: ${{ inputs.skills }}
+        run: |
+          for ref in "$AGENTS" "$MOBILE" "$SKILLS"; do
+            [[ "$ref" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          done
+      - uses: actions/checkout@v6
+        with:
+          path: gestalt
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: dyne/gestalt-agents
+          ref: ${{ inputs.agents }}
+          path: gestalt-agents
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: dyne/gestalt-mobile
+          ref: ${{ inputs.mobile }}
+          path: gestalt-mobile
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: dyne/gestalt-skills
+          ref: ${{ inputs.skills }}
+          path: gestalt-skills
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: python3 gestalt-skills/scripts/package.py check
+      - run: npm ci && npm run build:server
+        working-directory: gestalt-mobile
+      - run: npm ci && node scripts/embed-skill-manifest.mjs --check && npm run build:cli && npm run test:ecosystem
+        working-directory: gestalt

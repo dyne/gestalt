@@ -48,7 +48,11 @@ running Gestalt on Windows.
 Open **Manage skill profiles** from the startup picker or run `gestalt skill-profiles`.
 Use the arrow keys to move, **Space** to toggle a skill, and **/** to filter by
 skill name or description. **Ctrl+O** switches profiles and **Ctrl+S** saves.
-The first save asks for a profile name.
+The first save asks for a profile name. The manager and Mobile share
+`$GESTALT_HOME/skill-profiles/` (default `~/.gestalt/skill-profiles/`).
+A custom home has its own profiles. Copy selected YAML files explicitly to migrate.
+`--skill-profile` selects skills. The browser checkbox records Mobile consent.
+For CLI browser access, select a Codex `--profile` as described below.
 
 Source walkers can read `gestalt source-excludes` once and prune matching
 directories before descent. Match literal path components at any depth.

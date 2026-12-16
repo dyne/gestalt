@@ -5,6 +5,26 @@ import path from 'node:path';
 import { tmpdir } from 'node:os';
 import test from 'node:test';
 import { manageSkills } from '../src/cli/runtime/skills-owner.mjs';
+import { parseManifest, validateManifest } from '../src/cli/runtime/skill-manifest.mjs';
+
+test('manifest parser rejects ambiguous keys and non-integer schema versions', () => {
+  for (const raw of [String.raw`{"name":"a","na\u006de":"b"}`, '{"x":[{"nested":1,"nested":2}]}'])
+    assert.throws(() => parseManifest(Buffer.from(raw)), /duplicate JSON key/);
+  assert.throws(() => parseManifest(Buffer.from('{"schemaVersion":1.0}')), /integer 1/);
+});
+
+test('manifest file count is bounded across the entire collection', () => {
+  const skill = (name, count) => {
+    const entry = 'skills/' + name + '/SKILL.md';
+    const paths = [entry, ...Array.from({ length: count - 1 }, (_, i) => entry + '.' + i)];
+    return { name, entry, files: paths.sort().map(path => ({ path, sha256: '0'.repeat(64) })) };
+  };
+  const manifest = { schemaVersion: 1, repository: 'dyne/gestalt-skills', version: '0.1.0',
+    source: 'https://github.com/dyne/gestalt-skills', skills: [skill('one', 2048), skill('two', 2048)] };
+  assert.equal(validateManifest(manifest).size, 4096);
+  manifest.skills.push(skill('zzz', 1));
+  assert.throws(() => validateManifest(manifest), /too many files/);
+});
 
 async function fixture(t) {
   const root = await mkdtemp(path.join(tmpdir(), 'gestalt skills host ü '));

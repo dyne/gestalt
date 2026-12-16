@@ -1,4 +1,6 @@
 import path from 'node:path';
+import { rebindPluginSkills } from './plugin-skill-paths.ts';
+import activation from './skill-activation.json' with { type: 'json' };
 
 export interface SkillEntry { readonly path: string; readonly name: string; readonly enabled: boolean }
 export interface CatalogSkill extends SkillEntry {
@@ -28,13 +30,6 @@ export function profileName(value: string): string {
 /** Canonicalize identities for comparison without rewriting the saved path. */
 export function skillKey(value: string): string {
   return process.platform === 'win32' ? path.win32.normalize(value).toLowerCase() : path.normalize(value);
-}
-
-function durableKey(value: string): string | undefined {
-  const components = skillKey(value).split(path.sep);
-  const index = components.lastIndexOf('plugins');
-  if (index < 0 || components[index + 1] !== 'cache' || components[index + 5] !== 'skills') return;
-  return [...components.slice(0, index + 4), ...components.slice(index + 5)].join(path.sep);
 }
 
 export const managedSkill = (skill: SkillEntry): boolean => skill.name.startsWith('gestalt:');
@@ -86,31 +81,21 @@ export function profileDocument(profile: SkillProfile) {
 
 /** Keep installed Gestalt infrastructure outside the editable selection. */
 export function reconcileSkills(catalog: readonly CatalogSkill[], selection?: readonly SkillEntry[]) {
-  const entries = new Map(selection?.filter(skill => !managedSkill(skill)).map(skill => [skillKey(skill.path), skill]));
-  const discovered = new Set(catalog.map(skill => skillKey(skill.path)));
-  const rebound = new Map<string, SkillEntry>();
-  for (const [key, entry] of entries) {
-    if (discovered.has(key)) continue;
-    const identity = durableKey(key);
-    if (!identity) continue;
-    const matches = catalog.filter(skill => durableKey(skill.path) === identity);
-    const match = matches.length === 1 && matches[0];
-    if (match && !entries.has(skillKey(match.path)) && !rebound.has(skillKey(match.path))) {
-      rebound.set(skillKey(match.path), entry);
-      entries.delete(key);
-    }
-  }
+  const optional = catalog.filter(skill => !managedSkill(skill));
+  const saved = rebindPluginSkills(optional, selection?.filter(skill => !managedSkill(skill)) ?? []);
+  const entries = new Map(saved.map(skill => [skillKey(skill.path), skill]));
+  const discovered = new Set(optional.map(skill => skillKey(skill.path)));
   return {
-    skills: catalog.filter(skill => !managedSkill(skill)).map(skill => ({ ...skill,
-      enabled: selection ? (entries.get(skillKey(skill.path)) ?? rebound.get(skillKey(skill.path)))?.enabled ?? false : skill.enabled,
+    skills: optional.map(skill => ({ ...skill,
+      enabled: selection ? entries.get(skillKey(skill.path))?.enabled ?? false : skill.enabled,
     })),
-    missing: [...entries].filter(([key]) => !discovered.has(key)).map(([, skill]) => ({ ...skill, enabled: false })),
+    missing: saved.filter(skill => !discovered.has(skillKey(skill.path))).map(skill => ({ ...skill, enabled: false })),
   };
 }
 
 /** None keeps only mandatory Gestalt skills. Capability skills remain optional. */
 export function profileSkillRules(catalog: readonly CatalogSkill[], selection?: readonly SkillEntry[]) {
-  const mandatory = (skill: CatalogSkill) => managedSkill(skill) && !['gestalt:serena', 'gestalt:playwright'].includes(skill.name);
+  const mandatory = (skill: CatalogSkill) => managedSkill(skill) && !activation.conditional.includes(skill.name);
   if (selection === undefined) return { rules: catalog.map(skill => ({ path: skill.path, enabled: mandatory(skill) })), missing: [] };
   const { skills, missing } = reconcileSkills(catalog, selection);
   const fixed = catalog.filter(mandatory);

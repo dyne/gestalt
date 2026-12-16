@@ -37,6 +37,18 @@ export function skillCatalog(result: unknown, cwd: string): Catalog {
       ...(optional.brandColor ? { brandColor: optional.brandColor } : {}), dependencies });
   }
   const warnings = Array.isArray(entry.errors) ? entry.errors.map(error => string(record(error)?.message) ?? 'Codex reported a skill discovery error.') : [];
+  const workflows = new Map<string, Set<string>>();
+  for (const { name, enabled } of skills.values()) {
+    if (!enabled) continue;
+    const workflow = name.split(':').at(-1)!;
+    const providers = workflows.get(workflow) ?? new Set<string>();
+    providers.add(name);
+    workflows.set(workflow, providers);
+  }
+  for (const names of workflows.values()) {
+    if (names.size > 1 && [...names].some(name => name.startsWith('gestalt:')))
+      warnings.push(`Multiple enabled providers for the same skill name (${[...names].sort().join(', ')}). Review your skill profile for overlapping triggers.`);
+  }
   return { skills: [...skills.values()].sort((a, b) => a.path.localeCompare(b.path)), warnings };
 }
 

@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "conditional": [
+    "gestalt:serena",
+    "gestalt:playwright"
+  ]
+}

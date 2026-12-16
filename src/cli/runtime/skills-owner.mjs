@@ -2,6 +2,7 @@
 import * as fs from 'node:fs';
 import path from 'node:path';
 import * as crypto from 'node:crypto';
+import { parseManifest, validateManifest } from './skill-manifest.mjs';
 
 export async function manageSkills(context, operation, outputMode = 'text', recovery = null) {
 const process = { env: context.environment, pid: globalThis.process.pid };
@@ -39,79 +40,7 @@ function canonicalHome(file) {
   if (resolved === path.parse(resolved).root || resolved === fs.realpathSync(context.paths.userHome)) fail('refusing resolved CODEX_HOME: root directory or HOME');
   return resolved;
 }
-function relativeFile(file) {
-  return typeof file === 'string' && file.length <= 1024 && !/[\x00-\x1f\x7f\\]/.test(file)
-    && !path.posix.isAbsolute(file) && file.split('/').every(p => p && p !== '.' && p !== '..');
-}
-function exactFields(value, fields) {
-  if (!value || typeof value !== 'object' || Array.isArray(value)
-      || !same(Object.keys(value).sort(), [...fields].sort())) fail(`invalid manifest object fields; expected ${fields.join(', ')}`);
-}
-function parseManifest(bytes) {
-  // JSON.parse alone discards duplicate keys. Walk the already syntax-checked
-  // document, comparing decoded keys in each object (including escaped aliases).
-  const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
-  const result = JSON.parse(text);
-  let offset = 0;
-  const space = () => { while (offset < text.length && /[\t\n\r ]/.test(text[offset])) offset++; };
-  function string() {
-    const start = offset++;
-    while (text[offset] !== '"') { if (text[offset] === '\\') offset++; offset++; }
-    return JSON.parse(text.slice(start, ++offset));
-  }
-  function value(depth) {
-    if (depth > 64) fail('manifest nesting exceeds supported depth');
-    space();
-    if (text[offset] === '{') {
-      offset++; space(); const keys = new Set();
-      while (text[offset] !== '}') {
-        const key = string();
-        if (keys.has(key)) fail(`duplicate JSON key in manifest: ${key}`);
-        keys.add(key); space(); offset++; space();
-        const start = offset; value(depth + 1);
-        if (depth === 0 && key === 'schemaVersion' && text.slice(start, offset) !== '1') fail('manifest schemaVersion must be integer 1');
-        space();
-        if (text[offset] !== ',') break;
-        offset++; space();
-      }
-      offset++;
-    } else if (text[offset] === '[') {
-      offset++; space();
-      while (text[offset] !== ']') { value(depth + 1); space(); if (text[offset] !== ',') break; offset++; }
-      offset++;
-    } else if (text[offset] === '"') string();
-    else while (offset < text.length && !/[,\]}\s]/.test(text[offset])) offset++;
-  }
-  value(0);
-  return result;
-}
-function validateManifest(manifest) {
-  exactFields(manifest, ['schemaVersion', 'repository', 'source', 'version', 'skills']);
-  if (manifest.schemaVersion !== 1 || manifest.repository !== 'dyne/gestalt-skills' || manifest.source !== canonicalSource
-      || typeof manifest.version !== 'string' || !/^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$/.test(manifest.version)
-      || !Array.isArray(manifest.skills) || !manifest.skills.length || manifest.skills.length > 256) fail('unsupported collection manifest');
-  const names = new Set(), files = new Set();
-  let previousName;
-  for (const skill of manifest.skills) {
-    exactFields(skill, ['name', 'entry', 'files']);
-    if (typeof skill.name !== 'string' || skill.name.length >= 64 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(skill.name) || names.has(skill.name)
-        || skill.entry !== `skills/${skill.name}/SKILL.md` || !Array.isArray(skill.files) || !skill.files.length) fail('invalid or duplicate skill in manifest');
-    if (previousName !== undefined && previousName >= skill.name) fail('manifest skills must be sorted by name');
-    names.add(skill.name); previousName = skill.name;
-    let previousPath;
-    for (const file of skill.files) {
-      exactFields(file, ['path', 'sha256']);
-      if (!relativeFile(file.path) || !file.path.startsWith(`skills/${skill.name}/`) || files.has(file.path)
-          || typeof file.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(file.sha256)) fail('invalid, escaping or duplicate manifest file');
-      if (previousPath !== undefined && previousPath >= file.path) fail('manifest files must be sorted by path');
-      previousPath = file.path;
-      files.add(file.path);
-      if (files.size > 4096) fail('collection has too many files');
-    }
-    if (!skill.files.some(file => file.path === skill.entry)) fail('skill entry is absent from its file inventory');
-  }
-  return files;
-}
+
 function treeFiles(directory, prefix = '', directories = []) {
   plainDirectory(directory);
   const files = [];

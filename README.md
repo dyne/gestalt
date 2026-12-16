@@ -4,6 +4,9 @@ This repository hosts the VitePress documentation for Gestalt Agents and
 Gestalt Mobile. It also contains the one-line installer and the `gestalt`
 manager CLI.
 
+See [cross-repository checks](docs/integration-checks.md) for testing the
+manager against specific Agents, Mobile and optional skills revisions.
+
 ## Install the manager
 
 Install the public npm package to run the same standalone manager as the Bash

@@ -144,6 +144,19 @@ test('profiles rebind updated plugin skills, retain missing entries, and leave m
   });
 });
 
+test('plugin upgrades reserve exact matches and reject competing stale choices', () => {
+  const skill = (version, enabled) => ({ name: 'editor', enabled,
+    path: path.resolve(`plugins/cache/example/pkg/${version}/skills/editor/SKILL.md`) });
+  const a = skill('1', true), b = skill('2', false), current = skill('3', true);
+  for (const stale of [[a, b], [b, a]]) {
+    const { skills, missing } = reconcileSkills([current], stale);
+    assert.deepEqual(skills, [skill('3', false)]);
+    assert.equal(missing.length, 2);
+  }
+  assert.deepEqual(reconcileSkills([b], [a, b]), { skills: [b], missing: [skill('1', false)] });
+  assert.equal(reconcileSkills([b, current], [a]).skills.some(s => s.enabled), false);
+});
+
 test('launch strips Gestalt options and keeps native workspace, config and command boundaries', () => {
   const cwd = path.resolve('workspace');
   const input = ['--', '-C', 'sub', '-p', 'codex', '-c', 'model="custom"', 'resume', '--skill-profile=work', '--', 'literal'];
@@ -165,6 +178,17 @@ test('launch strips Gestalt options and keeps native workspace, config and comma
   }
   assert.equal(skillLaunchOptions(['--', '--', '-c', 'windows.sandbox=mxc'], cwd).explicitWindowsSandbox, false);
   assert.throws(() => skillLaunchOptions(['--skill-profile', 'work', '-c', 'skills.config=[]'], cwd), /another skill override/);
+});
+
+test('overlapping enabled providers are reported without changing the catalog', () => {
+  const cwd = path.resolve('workspace');
+  const skills = ['gestalt:org-plan', 'org-plan:org-plan'].map(name =>
+    ({ name, enabled: true, path: path.join(cwd, name.split(':')[0], 'SKILL.md') }));
+  const catalog = () => skillCatalog({data:[{cwd,skills}]}, cwd);
+  assert.match(catalog().warnings[0], /gestalt:org-plan, org-plan:org-plan/);
+  assert.ok(catalog().skills.every(skill => skill.enabled));
+  skills[1].enabled = false;
+  assert.deepEqual(catalog().warnings, []);
 });
 
 test('native catalog preserves names, descriptions, dependency metadata and discovery warnings', () => {

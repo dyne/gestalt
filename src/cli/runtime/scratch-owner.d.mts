@@ -9,7 +9,7 @@ export interface ScratchContext {
 }
 export interface ScratchOwnership { readonly context: ScratchContext; readonly lease: { readonly leaseId: string }; readonly borrowed?: boolean }
 export function scratchContext(environment?: Environment, allowReleased?: boolean): ScratchContext | null;
-export function scratchEnvironment(environment?: Environment): Environment;
+export function scratchEnvironment(environment?: Environment, options?: { codexSession?: boolean }): Environment;
 export function scratchDiscoveryEnvironment(environment?: Environment): Environment;
 export function scratchAllocate(workspace: string, kind: 'cli-session' | 'workspace-service', consumer: string): ScratchOwnership;
 export function scratchBorrow(context: ScratchContext, consumer: string): ScratchOwnership;

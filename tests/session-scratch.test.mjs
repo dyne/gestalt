@@ -103,19 +103,21 @@ test('rejects '+invalid+' context before launcher state creation', async t => {
   assert.ok(!result.stderr.includes(context.directory));
 });
 
-test('native proxy descendants use selected-root scratch across nested cwd, restart and simultaneous sessions', async t => {
+test('native proxy descendants use selected-root scratch and Impeccable caches across nested cwd, restart and simultaneous sessions', async t => {
   const f = await fixture(t), other = await sessionScratch(f.workspace, 'second-session');
   const native = join(f.root, 'native-codex');
   await writeFile(native, `#!${process.execPath}
 const {createInterface}=require('node:readline'),{spawnSync}=require('node:child_process');
 createInterface({input:process.stdin}).on('line',line=>{const m=JSON.parse(line);
 const shell=spawnSync('bash',['-c','mktemp -d'],{encoding:'utf8'});
+const cache=spawnSync('bash',['-c','set -eu; mkdir -p "$IMPECCABLE_HOME/bin/fixture"; mktemp -d "$IMPECCABLE_HOME/bin/fixture/tmp.XXXXXXXX"'],{encoding:'utf8'});
 const node=spawnSync(process.execPath,['-e',"console.log(require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(),'node-')))"],{encoding:'utf8'});
 const python=spawnSync('python3',['-c','import tempfile; print(tempfile.mkdtemp())'],{encoding:'utf8'});
-console.log(JSON.stringify({id:m.id,result:{environment:Object.fromEntries(['GESTALT_SESSION_TMP_CONTEXT','TMPDIR','TMP','TEMP'].map(k=>[k,process.env[k]])),shell:shell.stdout.trim(),node:node.stdout.trim(),python:python.stdout.trim(),codes:[shell.status,node.status,python.status]}}));});`, {mode: 0o700});
-  async function start(owner) {
+console.log(JSON.stringify({id:m.id,result:{environment:Object.fromEntries(['GESTALT_SESSION_TMP_CONTEXT','TMPDIR','TMP','TEMP'].map(k=>[k,process.env[k]])),shell:shell.stdout.trim(),node:node.stdout.trim(),python:python.stdout.trim(),cache:cache.stdout.trim(),codes:[shell.status,node.status,python.status,cache.status]}}));});`, {mode: 0o700});
+  async function start(owner, impeccableHome) {
     const child = spawn('bash', [manager, '__codex-app-server', native], {cwd: f.nested,
-      env: {...cleanEnvironment(), ...owner.environment, TMPDIR: '/hostile', TMP: '/hostile', TEMP: '/hostile'}, stdio: ['pipe', 'pipe', 'pipe']});
+      env: {...cleanEnvironment(), ...owner.environment, TMPDIR: '/hostile', TMP: '/hostile', TEMP: '/hostile',
+        IMPECCABLE_HOME: impeccableHome}, stdio: ['pipe', 'pipe', 'pipe']});
     const exited = new Promise(resolveExit => child.once('exit', resolveExit));
     const lines = createInterface({input: child.stdout}); let stderr = '';
     child.stderr.on('data', part => stderr += part);
@@ -131,11 +133,14 @@ console.log(JSON.stringify({id:m.id,result:{environment:Object.fromEntries(['GES
   const [one, two] = await Promise.all([start(f), start(other)]);
   for (const [instance, owner] of [[one, f], [two, other]]) {
     assert.deepEqual(instance.result.environment, owner.environment);
-    assert.deepEqual(instance.result.codes, [0, 0, 0]);
+    assert.deepEqual(instance.result.codes, [0, 0, 0, 0]);
+    assert.ok(instance.result.cache.startsWith(join(owner.context.directory, 'impeccable/bin/fixture')+'/'));
     for (const key of ['shell', 'node', 'python']) assert.ok(instance.result[key].startsWith(owner.context.directory+'/'));
   }
   one.child.stdin.end(); await one.exited;
-  const reopened = await start(f); assert.deepEqual(reopened.result.environment, f.environment);
+  const override = join(f.root, 'operator cache');
+  const reopened = await start(f, override); assert.deepEqual(reopened.result.environment, f.environment);
+  assert.ok(reopened.result.cache.startsWith(join(override, 'bin/fixture')+'/'));
   assert.notEqual(one.result.node, two.result.node);
   assert.equal(await readFile(other.context.markerPath, 'utf8'), JSON.stringify(other.marker));
 });

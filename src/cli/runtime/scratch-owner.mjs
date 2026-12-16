@@ -226,10 +226,15 @@ function scratchContext(environment = process.env, allowReleased = false) {
   }
   return context;
 }
-function scratchEnvironment(environment = process.env) {
+function scratchEnvironment(environment = process.env, { codexSession = false } = {}) {
   const context = scratchContext(environment);
-  const directory=context && scratchTemporaryDirectory(context);
-  return context ? { ...environment, TMPDIR: directory, TMP: directory, TEMP: directory } : { ...environment };
+  if (!context) return { ...environment };
+  const directory = scratchTemporaryDirectory(context);
+  const result = { ...environment, TMPDIR: directory, TMP: directory, TEMP: directory };
+  // Impeccable otherwise downloads its engine into the sandboxed user's home.
+  if (codexSession && !result.IMPECCABLE_HOME)
+    result.IMPECCABLE_HOME = scratchPath.join(directory, 'impeccable');
+  return result;
 }
 function scratchDiscoveryEnvironment(environment = process.env) {
   const result = { ...environment };

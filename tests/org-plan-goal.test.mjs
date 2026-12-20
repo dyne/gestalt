@@ -22,6 +22,12 @@ test('prints one pasteable goal for the selected file in the existing session', 
       assert.equal(result.status, 0, result.stderr);
       assert.match(result.stdout, /^\/goal .*terminal whole-plan acceptance\.\r?\n$/);
       assert.ok(result.stdout.includes(JSON.stringify(await realpath(file))));
+      assert.match(result.stdout, /active.*references\/codex-goal\.md/);
+      assert.match(result.stdout, /wait_agent.*stable handoff/);
+      assert.match(result.stdout, /Context Mode.*unchanged evidence.*changed sections/);
+      assert.match(result.stdout, /Batch findings.*same executor/);
+      assert.match(result.stdout, /verify each L2.*full L1/);
+      assert.doesNotMatch(result.stdout, /At each turn check/);
       assert.ok(!result.stdout.includes('private plan contents'));
       outputs.add(result.stdout);
       for (const invalid of [[], [temp], [file, file], [join(temp, 'missing.org')]]) {

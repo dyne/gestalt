@@ -86,9 +86,17 @@ needs the explicit npm shim. After you select a skill profile, choose **Elevated
 before it opens Codex in the same console. The choice applies to this session.
 See [Windows sandbox permissions](./configuration.md#workspace-and-git-permissions).
 
-The existing Codex arguments still apply. For example,
-`gestalt cli -- resume` passes `resume` to Codex, and
-`gestalt cli -- app-server --stdio` starts its stdio AppServer.
+Put `--` before the Codex arguments to forward them in order. With the npm
+launcher, put `--skill-profile NAME` or `--no-skill-profile` before that
+separator. Use Codex's `-C` or `--cd` to set the working directory after it.
+Gestalt still applies its managed launch configuration.
+
+```powershell
+npx gestalt cli -- resume --add-dir "D:\libwinsearch-fixture"
+```
+
+`gestalt cli -- app-server --stdio` starts Codex's stdio AppServer. Codex
+receives any later `--` as part of its arguments.
 
 Before launch, the command verifies that the prepared context-mode runtime and
 native MCP bridge match the installed plugin version. It exports

@@ -168,12 +168,13 @@ test('interactive capability launch uses the host console only for the final Cod
   assert.equal(f.commands.active.size, 0); assert.equal(f.commands.unknown.length, 0);
 });
 
-test('Windows preflight uses the requested workspace and backend before opening the console', async t => {
+test('Windows preflight uses the requested workspace and backend before forwarding resume arguments', async t => {
   const f = await fixture(t, true, true);
   f.invocation.environment.SystemRoot = 'C:\\Windows';
   const workspace = path.join(f.root, 'selected workspace');
   await mkdir(workspace);
-  f.invocation.argv = ['-C', workspace, '-c', 'windows.sandbox=mxc'];
+  const resumeArgs = ['resume', '--add-dir', String.raw`D:\libwinsearch-fixture`, '--', 'prompt with spaces'];
+  f.invocation.argv = ['-C', workspace, '-c', 'windows.sandbox=mxc', ...resumeArgs];
   assert.equal(await launchCapabilities(f.commands, f.invocation, process.execPath, 'win32'), 23);
   assert.equal(f.sandboxCalls.length, 1);
   const [{ invocation, params }] = f.sandboxCalls;
@@ -184,6 +185,7 @@ test('Windows preflight uses the requested workspace and backend before opening 
   assert.equal(invocation.environment.CODEX_HOME, f.root);
   assert.ok(params.command[0].endsWith('System32\\WindowsPowerShell\\v1.0\\powershell.exe'));
   assert.equal(f.consoleCalls.length, 1);
+  assert.deepEqual(f.consoleCalls[0].argv.slice(-resumeArgs.length), resumeArgs);
   assert.ok(f.calls.indexOf(invocation) < f.calls.indexOf(f.consoleCalls[0]));
   assert.deepEqual((await readdir(f.root)).filter(name => name.startsWith('.gestalt-sandbox-check-')), []);
 });

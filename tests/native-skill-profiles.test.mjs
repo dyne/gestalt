@@ -211,12 +211,12 @@ test('plugin upgrades reserve exact matches and reject competing stale choices',
 
 test('launch strips Gestalt options and keeps native workspace, config and command boundaries', () => {
   const cwd = path.resolve('workspace');
-  const input = ['--', '-C', 'sub', '-p', 'codex', '-c', 'model="custom"', 'resume', '--skill-profile=work', '--', 'literal'];
-  const prepared = skillLaunchOptions(input, cwd);
+  const nativeArgs = ['--', '-C', 'sub', '-p', 'codex', '-c', 'model="custom"', 'resume', '--', 'literal'];
+  const prepared = skillLaunchOptions(['--skill-profile=work', ...nativeArgs], cwd);
   assert.equal(prepared.profile, 'work');
   assert.equal(prepared.cwd, path.join(cwd, 'sub'));
   assert.deepEqual(prepared.discovery, ['--profile', 'codex', '-c', 'model="custom"']);
-  assert.deepEqual(prepared.argv, input.filter(argument => argument !== '--skill-profile=work'));
+  assert.deepEqual(prepared.argv, nativeArgs);
   for (const options of [['exec'], ['--help'], ['--remote', 'ws://localhost:1234'], ['--no-skill-profile'], ['-c', 'skills.config=[]']])
     assert.equal(skillLaunchOptions(options, cwd).prompt, false);
   assert.equal(skillLaunchOptions([], cwd).prompt, true);
@@ -230,6 +230,19 @@ test('launch strips Gestalt options and keeps native workspace, config and comma
   }
   assert.equal(skillLaunchOptions(['--', '--', '-c', 'windows.sandbox=mxc'], cwd).explicitWindowsSandbox, false);
   assert.throws(() => skillLaunchOptions(['--skill-profile', 'work', '-c', 'skills.config=[]'], cwd), /another skill override/);
+});
+
+test('the first separator preserves Codex arguments and leaves later separators intact', () => {
+  const cwd = path.resolve('workspace');
+  const input = ['--', 'resume', '--add-dir', String.raw`D:\libwinsearch-fixture`, '--cwd', 'sub',
+    '--skill-profile=literal', '--no-skill-profile', '--', 'prompt with spaces', ''];
+  const prepared = skillLaunchOptions(input, cwd);
+  assert.deepEqual(prepared.argv, input);
+  assert.equal(prepared.cwd, cwd);
+  assert.equal(prepared.profile, undefined);
+  assert.equal(prepared.prompt, true);
+  assert.deepEqual(skillLaunchOptions(['--no-skill-profile', ...input], cwd).argv, input);
+  assert.equal(skillLaunchOptions(['--no-skill-profile', ...input], cwd).prompt, false);
 });
 
 test('overlapping enabled providers are reported without changing the catalog', () => {

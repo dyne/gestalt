@@ -91,6 +91,17 @@ test('installs the actual npm tarball offline and preserves symlinks, arguments,
   const forwarding = spawnSync(binary, ['a b', '--literal=$HOME', ''], { input: 'standard input\n', encoding: 'utf8', timeout: 10_000 });
   assert.equal(forwarding.status, 23);
   assert.equal(forwarding.stdout, 'npm\na b\n--literal=$HOME\n\nstandard input\n');
+
+  const projectBin = join(root, 'node_modules/.bin');
+  await mkdir(projectBin, { recursive: true });
+  await symlink(binary, join(projectBin, 'gestalt'));
+  const codexArgs = ['--', 'resume', '--add-dir', String.raw`D:\libwinsearch-fixture`, '--skill-profile=literal', '--', 'a b'];
+  const viaNpx = spawnSync('npx', ['gestalt', 'cli', ...codexArgs], {
+    cwd: root, env: { ...process.env, npm_config_offline: 'true', npm_config_yes: 'false', npm_config_cache: join(root, 'cache') },
+    input: '', encoding: 'utf8', timeout: 10_000,
+  });
+  assert.equal(viaNpx.status, 23, viaNpx.stderr);
+  assert.deepEqual(viaNpx.stdout.trimEnd().split('\n'), ['npm', 'cli', ...codexArgs]);
 });
 
 test('npm updates leave the package and executable symlinks intact and print the npm update command', async t => {

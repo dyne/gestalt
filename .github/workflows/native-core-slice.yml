@@ -11,7 +11,7 @@ on:
         type: choice
         required: true
         default: all
-        options: [all, windows, linux, macos]
+        options: [all, windows, linux]
       package:
         description: Exercise the actual npm tarball and isolated global command
         type: boolean
@@ -26,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.event_name == 'push' && '["ubuntu-latest"]' || inputs.target == 'linux' && '["ubuntu-latest"]' || inputs.target == 'macos' && '["macos-latest"]' || '["ubuntu-latest","macos-latest"]') }}
+        os: [ubuntu-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:

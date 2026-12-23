@@ -1,3 +1,4 @@
+import { applyGitIdentity } from './git-identity.mjs';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { PassThrough, Readable } from 'node:stream';
@@ -97,7 +98,9 @@ export function appServerHandler(port?: OwnedProcessPort) {
       const [native, ...argv] = invocation.argv;
       if (!native) throw new Error('native Codex executable is missing');
       const environment = scratchEnvironment(invocation.environment, { codexSession: true }), paths = await setupPaths(environment);
-      return await proxyAppServer({ ...invocation, argv, environment: { ...environment, CODEX_HOME: paths.codexHome, GESTALT_HOME: paths.gestaltHome } }, streams, paths.manager, native, port);
+      const configured = { ...environment };
+      await applyGitIdentity(configured);
+      return await proxyAppServer({ ...invocation, argv, environment: { ...configured, CODEX_HOME: paths.codexHome, GESTALT_HOME: paths.gestaltHome } }, streams, paths.manager, native, port);
     } catch (error) { await streams.stderr(Buffer.from(`gestalt: ${error instanceof Error ? error.message : 'AppServer proxy failed'}\n`)); return 1; }
   };
 }

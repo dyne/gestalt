@@ -12,6 +12,7 @@ for (const name of [
   'runtime/scratch-owner',
   'runtime/skills-owner',
   'runtime/capabilities',
+  'runtime/git-identity',
   'runtime/approvals',
   'setup/configuration',
   'setup/retirement',

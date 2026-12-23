@@ -2,6 +2,7 @@
 // The selected component bodies remain with their L5/L6 owners.
 import * as gestaltProfileToml from 'smol-toml';
 import { managedToolApproval, managedMcpApprovals, isGestaltManagedMcp } from './approvals.mjs';
+import { applyGitIdentity } from './git-identity.mjs';
 import { managedChild } from './child.ts';
 import { scratchEnvironment, scratchJson, scratchBorrow, scratchRelease } from './scratch-runtime.mjs';
 import { createInterface } from 'node:readline';
@@ -29,6 +30,7 @@ try {
 
 const scratchNames=['GESTALT_SESSION_TMP_CONTEXT','TMPDIR','TMP','TEMP'];
 const environment={...process.env};
+await applyGitIdentity(environment);
 const profileRules = environment.GESTALT_LAUNCH_SKILL_RULES;
 delete environment.GESTALT_LAUNCH_SKILL_RULES;
 let cliOwned=false,scratchApi;

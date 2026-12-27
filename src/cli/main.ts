@@ -10,6 +10,7 @@ import type { WindowsSandboxBackend } from './runtime/sandbox.ts';
 import { selectInteractiveRuntime } from './platform/interactive.ts';
 import { setupPaths } from './setup/context.ts';
 import { checkSkillProfileDirectories } from './skill-profiles/directories.ts';
+import { assertLegacyCodexInstallation } from './accounts/runtime.ts';
 export { scratchHookHandler as associateSessionScratch } from './runtime/scratch.ts';
 export const SESSION_SCRATCH_API_VERSION = 1;
 
@@ -64,6 +65,10 @@ export async function main(): Promise<number> {
   }
   const environment = { ...process.env };
   delete environment.GESTALT_LAUNCH_SKILL_RULES;
+  if (['cli', '__cli-owned', '__codex-app-server', 'install', 'update', 'update-restart', '__update-restart-worker', 'codex'].includes(subcommand ?? '')) {
+    const paths = await setupPaths(environment);
+    await assertLegacyCodexInstallation(environment, argv.slice(1), paths.gestaltHome, subcommand === '__cli-owned');
+  }
   let windowsSandbox: WindowsSandboxBackend | undefined;
   if (subcommand === 'doctor') {
     const paths = await setupPaths(environment);

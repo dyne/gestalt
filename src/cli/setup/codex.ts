@@ -3,6 +3,7 @@ import path from 'node:path';
 import { commandTarget, NativeExecutables } from '../platform/executables.ts';
 import { codexLaunchEnvironment, codexNpmBin } from '../runtime/codex-environment.ts';
 import type { SetupContext } from './context.ts';
+import { assertLegacyCodexInstallation } from '../accounts/runtime.ts';
 
 type Action = 'version' | 'doctor' | 'update';
 export const codexHelp = 'Usage: gestalt codex version|doctor|update\n';
@@ -36,6 +37,7 @@ async function npmTarget(npm: string) {
 /** Use a private prefix for npm. Probe other updaters before passing a
  * subcommand an older CLI could interpret as a prompt. */
 export async function maintainCodex(context: SetupContext, action: Action, required = true): Promise<void> {
+  await assertLegacyCodexInstallation(context.environment, context.invocation.argv, context.paths.gestaltHome);
   const environment = { ...codexLaunchEnvironment(context.environment, context.paths) };
   // An enclosing Codex session may export its own installation identity.
   // The selected launcher sets the values appropriate to that installation.

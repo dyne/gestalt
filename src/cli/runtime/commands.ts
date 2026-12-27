@@ -27,6 +27,8 @@ export class RuntimeCommands {
     this.invocation = invocation; this.streams = streams; this.manager = manager; this.injected = injected; this.useHostConsole = useHostConsole;
   }
   async resolve(name: string, environment = this.invocation.environment): Promise<string | null> {
+    if (name === 'codex' && this.invocation.accountSession)
+      return this.resolver.resolve(this.invocation.accountSession.nativeExecutable, environment);
     return this.resolver.resolve(name, environment);
   }
   async launch(name: string, argv: readonly string[], streams: CommandStreams = this.streams,
@@ -51,6 +53,8 @@ export class RuntimeCommands {
     if (!executable) throw new Error(`${name} is required and was not found on PATH`);
     const helper = path.join(path.dirname(this.manager), 'native', process.platform === 'win32' ? 'gestalt-owned-process.exe' : 'gestalt-owned-process');
     if (!this.injected && !await this.resolve(helper)) throw new Error(`target-built native process ownership helper is required: ${helper}; install the matching native Gestalt artifact`);
+    await this.invocation.accountSession?.validateResult();
+    if (this.interrupted || this.invocation.accountSignal?.aborted) throw new Error('runtime revoked before command dispatch');
     const owner = scratchContext(environment), borrower = owner ? scratchBorrow(owner, 'manager-runtime') : null;
     let raw: OwnedProcessLease;
     try {
@@ -86,11 +90,17 @@ export class RuntimeCommands {
     return lease;
   }
   listen(): () => void {
+    const revoked = () => { this.interrupted ||= 1; void this.stop(); };
+    this.invocation.accountSignal?.addEventListener('abort', revoked, { once: true });
+    if (this.invocation.accountSignal?.aborted) revoked();
     for (const [signal, status] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]] as const) {
       const listener = () => { this.interrupted ||= status; void this.stop(); };
       this.listeners.set(signal, listener); process.on(signal, listener);
     }
-    return () => { for (const [signal, listener] of this.listeners) process.removeListener(signal, listener); this.listeners.clear(); };
+    return () => {
+      this.invocation.accountSignal?.removeEventListener('abort', revoked);
+      for (const [signal, listener] of this.listeners) process.removeListener(signal, listener); this.listeners.clear();
+    };
   }
   async stop(): Promise<void> { await Promise.allSettled([...this.active].map(lease => lease.stop())); }
   async capture(name: string, argv: readonly string[], environment: Environment = diagnosticEnvironment(this.invocation.environment),

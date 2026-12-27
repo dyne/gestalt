@@ -14,6 +14,7 @@ import { pathToFileURL } from 'node:url';
 import { nodeHookCommand, associationHookProgram } from './hook-command.mjs';
 import { diagnosticEnvironment } from './commands.ts';
 import { verifyWindowsSandbox } from './sandbox.ts';
+import { managedConfigResult } from '../accounts/runtime-protocol.ts';
 
 
 export async function launchCapabilities(commands, invocation, manager, platform = globalThis.process.platform, windowsSandbox) {
@@ -131,10 +132,10 @@ for (let i = 0; i < args.length && args[i] !== '--'; i++) {
   else if (option === '--remote' || option.startsWith('--remote=')) remote = true;
 }
 
-async function snapshot(extra = [], hooksOnly = false, beforeFlags = false, deadline = readinessDeadline, verify) {
+async function snapshot(extra = [], hooksOnly = false, beforeFlags = false, deadline = readinessDeadline, verify, queryFlags = flags) {
   const remaining = Math.max(0, deadline - Date.now());
   if (!remaining) throw new Error('readiness-deadline');
-  const child = spawn('codex', ['app-server', '--stdio', ...(beforeFlags ? extra.flatMap(value => ['-c', value]) : []), ...flags, ...(!beforeFlags ? extra.flatMap(value => ['-c', value]) : [])], {
+  const child = spawn('codex', ['app-server', '--stdio', ...(beforeFlags ? extra.flatMap(value => ['-c', value]) : []), ...queryFlags, ...(!beforeFlags ? extra.flatMap(value => ['-c', value]) : [])], {
     cwd, env: verify ? environment : discoveryEnvironment, stdio: ['pipe', 'pipe', 'ignore'],
   });
   const previousChild = currentChild;
@@ -181,6 +182,19 @@ async function snapshot(extra = [], hooksOnly = false, beforeFlags = false, dead
 }
 
 async function launch(launchArgs) {
+  if (invocation.accountSession) {
+    // Query the final generated configuration at each actual launch/retry.
+    // Managed callers cannot supply config/profile/root overrides; include all
+    // manager-generated config flags at their final precedence.
+    const effectiveFlags = [];
+    for (let i = 0; i < launchArgs.length && launchArgs[i] !== '--'; i++) {
+      if (['-c', '--config', '--model', '-m'].includes(launchArgs[i]))
+        effectiveFlags.push(launchArgs[i], launchArgs[++i]);
+      else if (/^(?:--config|--model)=/.test(launchArgs[i])) effectiveFlags.push(launchArgs[i]);
+    }
+    managedConfigResult(await snapshot([], false, false, Date.now() + budget, undefined, effectiveFlags));
+    await invocation.accountSession.validateResult();
+  }
   if (platform === 'win32' && !remote && !await checkWindowsSandbox())
     return { code: interrupted ? interruptionCode : 1, startupFailed: new Set() };
   if (playwrightController) return playwrightController(launchArgs);
@@ -217,6 +231,7 @@ async function launch(launchArgs) {
 
 let state;
 try { state = await snapshot(); } catch { diagnose('native-config-unavailable'); }
+if (invocation.accountSession) managedConfigResult(state);
 // Codex 0.160 profile-v2 files overlay the base user layer, then projects
 // and session flags win. Only readiness-relevant settings are adapted; the
 // actual CLI retains --profile and loads all other settings natively.

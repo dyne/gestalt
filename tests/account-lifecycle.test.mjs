@@ -45,6 +45,34 @@ async function fixture(t) {
   };
 }
 
+test('host releases an ephemeral lease on success or error without affecting another lease', nativeLinux, async t => {
+  const f = await fixture(t), enrolled = await f.lifecycle.enroll(input);
+  const retained = await f.lifecycle.lease(enrolled.accountRef);
+  for (const throws of [false, true]) {
+    const lease = await f.lifecycle.lease(enrolled.accountRef);
+    try {
+      if (throws) await assert.rejects(f.lifecycle.withLease(lease, async () => { throw Error('expected'); }), /expected/);
+      else assert.equal(await f.lifecycle.withLease(lease, async () => 'ok'), 'ok');
+    } finally { f.lifecycle.releaseLease(lease); }
+    f.lifecycle.releaseLease(lease);
+    await assert.rejects(f.lifecycle.withLease(lease, async () => 'forbidden'), code('BINDING_INVALID'));
+  }
+  f.lifecycle.releaseLease({ ...retained });
+  assert.equal(await f.lifecycle.withLease(retained, async () => 'retained'), 'retained');
+  f.lifecycle.releaseLease(retained);
+});
+
+test('releasing a lease aborts its in-flight scope and rejects the late result', nativeLinux, async t => {
+  const f = await fixture(t), enrolled = await f.lifecycle.enroll(input), lease = await f.lifecycle.lease(enrolled.accountRef);
+  let release, entered, signal;
+  const held = new Promise(resolve => { release = resolve; }), ready = new Promise(resolve => { entered = resolve; });
+  const operation = f.lifecycle.withLease(lease, async current => { signal = current; entered(); await held; return 'late'; });
+  const rejected = assert.rejects(operation, code('REVOKED'));
+  try { await ready; f.lifecycle.releaseLease(lease); assert.equal(signal.aborted, true); }
+  finally { release(); }
+  await rejected;
+});
+
 test('host lifecycle activates verified staging and atomically replaces without copying credentials to metadata', nativeLinux, async t => {
   const f = await fixture(t);
   const first = await f.lifecycle.enroll(input);

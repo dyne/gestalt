@@ -46,6 +46,8 @@ fi
 if [[ $test_shard != 1/2 ]]; then
 node --test "$repo_root/tests/account-registry.test.mjs" "$repo_root/tests/account-vault.test.mjs"
 node --test "$repo_root/tests/account-lifecycle.test.mjs"
+node --test "$repo_root/tests/codex-account-manager.test.mjs"
+node --test "$repo_root/tests/codex-account-runtime.test.mjs"
 npm --prefix "$repo_root" run typecheck:cli
 npm --prefix "$repo_root" run build:cli
 npm --prefix "$repo_root" run test:contracts

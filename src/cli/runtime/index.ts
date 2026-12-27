@@ -8,6 +8,7 @@ import type { WindowsSandboxBackend } from './sandbox.ts';
 import { mobileHostSupport } from '../setup/mobile.ts';
 import { windowsSerenaHandler } from './serena/windows.ts';
 import type { CommandHandler } from '../contracts.ts';
+import type { CodexRuntimeGate } from '../accounts/runtime.ts';
 
 declare const GESTALT_BUILD_SOURCE_EXCLUSIONS: string[];
 
@@ -19,7 +20,7 @@ function deferredTool(name: string): CommandHandler {
 }
 
 export function createRuntimeHandlers(metadata: CliMetadata, useHostConsole = false, ownershipHelper?: string,
-  windowsSandbox?: WindowsSandboxBackend): CommandHandlers {
+  windowsSandbox?: WindowsSandboxBackend, accounts?: CodexRuntimeGate): CommandHandlers {
   return { ...createDiagnosticHandlers(metadata, undefined, ownershipHelper), skills: skillsHandler(metadata, ownershipHelper),
     'source-excludes': async (invocation, streams) => {
       if (invocation.argv.length) {
@@ -31,12 +32,12 @@ export function createRuntimeHandlers(metadata: CliMetadata, useHostConsole = fa
     },
     'skills-export': skillsTransferHandler(metadata, 'export', ownershipHelper),
     'skills-import': skillsTransferHandler(metadata, 'import', ownershipHelper),
-    scratch: scratchHandler, '__scratch-hook': scratchHookHandler, '__codex-app-server': appServerHandler(),
+    scratch: scratchHandler, '__scratch-hook': scratchHookHandler, '__codex-app-server': appServerHandler(undefined, accounts),
     clean: async (_invocation, streams) => {
       await streams.stderr(Buffer.from('gestalt: clean requires Linux process and mount information\n'));
       return 1;
     },
-    cli: cliHandler(false, undefined, useHostConsole, windowsSandbox), '__cli-owned': cliHandler(true, undefined, useHostConsole),
+    cli: cliHandler(false, undefined, useHostConsole, windowsSandbox, accounts), '__cli-owned': cliHandler(true, undefined, useHostConsole, undefined, accounts),
     serena: process.platform === 'win32' ? windowsSerenaHandler(metadata, ownershipHelper) : deferredTool('serena'),
     playwright: deferredTool('playwright'),
     mobile: async (invocation, streams) => {

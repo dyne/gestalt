@@ -1,3 +1,4 @@
+import { boundedJson, record, identifier, scopedMethods, validateExtensionRequest } from './runtime-extensions.ts';
 import type { CodexThreadOutput } from '../contracts.ts';
 import { AccountStoreError } from './registry.ts';
 
@@ -14,19 +15,20 @@ function fields(params: unknown, keys: string[]) {
 // A deliberately bounded runtime protocol, separate from host management.
 // Unknown methods and future fields require explicit reviewed support.
 export function validateManagedCodexRequest(method: string, params: unknown, cwd: string): void {
+  if (validateExtensionRequest(method, params, cwd)) return;
   let value: Record<string, unknown>;
   if (['initialized', 'ping'].includes(method)) { fields(params, []); return; }
   if (method === 'initialize') {
     value = fields(params, ['clientInfo', 'capabilities']);
     const client = fields(value.clientInfo, ['name', 'version', 'title']);
     if (!text(client.name, 128) || !text(client.version, 128) || (client.title !== undefined && !text(client.title, 128))) deny();
-    const capabilities = fields(value.capabilities, ['experimentalApi']);
+    const capabilities = fields(value.capabilities ?? {}, ['experimentalApi']);
     if (capabilities.experimentalApi !== undefined && typeof capabilities.experimentalApi !== 'boolean') deny();
     return;
   }
   if (method === 'config/read') {
     value = fields(params, ['cwd', 'includeLayers']);
-    if ((value.cwd !== undefined && value.cwd !== cwd) || (value.includeLayers !== undefined && value.includeLayers !== false)) deny();
+    if ((value.cwd !== undefined && value.cwd !== cwd) || (value.includeLayers !== undefined && typeof value.includeLayers !== 'boolean')) deny();
     return;
   }
   if (method === 'model/list') {
@@ -101,6 +103,7 @@ export type ManagedCodexCall = { method: string; params: unknown };
 const notifications = new Set(['thread/started', 'thread/status/changed', 'thread/name/updated', 'thread/archived',
   'thread/unarchived', 'thread/closed', 'thread/tokenUsage/updated', 'turn/started', 'turn/completed', 'turn/diff/updated',
   'turn/plan/updated', 'item/started', 'item/completed', 'item/agentMessage/delta', 'item/plan/delta',
+  'thread/settings/updated', 'serverRequest/resolved', 'item/commandExecution/outputDelta', 'item/fileChange/outputDelta', 'item/commandExecution/terminalInteraction', 'item/mcpToolCall/progress',
   'item/reasoning/textDelta', 'item/reasoning/summaryTextDelta', 'item/reasoning/summaryPartAdded']);
 
 // Native output is untrusted until both its request correlation and the host's
@@ -126,6 +129,14 @@ export function managedCodexOutput(method: string, value: unknown, call?: Manage
         for (const key of ['model', 'displayName', 'description', 'defaultReasoningEffort'])
           if (text(model[key], 4096)) safe[key] = model[key];
         for (const key of ['hidden', 'isDefault', 'supportsPersonality']) if (typeof model[key] === 'boolean') safe[key] = model[key];
+        if (model.supportedReasoningEfforts !== undefined) {
+          if (!Array.isArray(model.supportedReasoningEfforts) || model.supportedReasoningEfforts.length > 32) deny();
+          safe.supportedReasoningEfforts = model.supportedReasoningEfforts.map(e => {
+            const effort = fields(e,['reasoningEffort','description']);
+            if (typeof effort.reasoningEffort !== 'string' || !/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(effort.reasoningEffort)) deny();
+            return { reasoningEffort: effort.reasoningEffort, ...(text(effort.description) ? { description: effort.description } : {}) };
+          });
+        }
         return safe;
       });
       return { value: { data, nextCursor: text(value.nextCursor) ? value.nextCursor : null }, association: null };
@@ -136,16 +147,44 @@ export function managedCodexOutput(method: string, value: unknown, call?: Manage
         if (!object(group) || !text(group.cwd) || !Array.isArray(group.skills) || group.skills.length > 10000) deny();
         return { cwd: group.cwd, skills: group.skills.map(skill => {
           if (!object(skill) || !text(skill.name, 128) || !text(skill.path)) deny();
-          return { name: skill.name, path: skill.path, description: text(skill.description) ? skill.description : '', enabled: skill.enabled === true };
-        }) };
+          return { name: skill.name, path: skill.path, description: text(skill.description) ? skill.description : '', enabled: skill.enabled !== false };
+        }), errors: Array.isArray(group.errors) ? group.errors.slice(0,100).map(() => ({ message: 'Managed skill unavailable' })) : [] };
       });
       return { value: { data }, association: null };
     }
     deny();
   }
+  if (call && scopedMethods.has(method) && method !== 'thread/list') {
+    boundedJson(value,1048576);
+    const request = record(call.params) ? call.params : {};
+    if (!identifier(request.threadId)) deny();
+    const scan = (x: any): any => {
+      if (Array.isArray(x)) return x.map(scan);
+      if (!record(x)) return x;
+      const safe: Record<string,unknown> = {};
+      for (const [k,v] of Object.entries(x)) {
+        if ((k === 'threadId' && v !== request.threadId) || (k === 'thread' && (!record(v) || v.id !== request.threadId))) deny();
+        if (k === 'error' && v != null) safe[k] = { message: 'Managed runtime request failed' }; else safe[k] = scan(v);
+      }
+      return safe;
+    };
+    if (method === 'turn/steer' && value.turnId !== undefined && value.turnId !== request.expectedTurnId) deny();
+    return { value: scan(value), association: { kind:'result',method,threadId:request.threadId,requestedThreadId:request.threadId,
+      turnId: identifier(value.turnId) ? value.turnId : null } };
+  }
+  if (call && method === 'thread/list') {
+    if (!Array.isArray(value.data) || value.data.length > 100) deny();
+    boundedJson(value,1048576);
+    for (const row of value.data) if (!record(row) || !identifier(row.id)) deny();
+    return { value: { data:value.data, nextCursor:text(value.nextCursor) ? value.nextCursor : null }, association:null };
+  }
   if (!call && !notifications.has(method)) deny();
   if (!call) {
-    const keys = method === 'thread/started' ? ['thread'] :
+    const keys = method === 'thread/settings/updated' ? ['threadId','model','modelProvider','modelReasoningEffort','reasoningEffort','effort','serviceTier','approvalPolicy','sandbox','personality'] :
+      method === 'serverRequest/resolved' ? ['threadId','requestId'] :
+      method === 'item/commandExecution/terminalInteraction' ? ['threadId','turnId','itemId','processId','stdin'] :
+      method === 'item/mcpToolCall/progress' ? ['threadId','turnId','itemId','message'] :
+      method === 'thread/started' ? ['thread'] :
       method === 'thread/status/changed' ? ['threadId', 'status'] :
       method === 'thread/name/updated' ? ['threadId', 'threadName'] :
       method === 'thread/tokenUsage/updated' ? ['threadId', 'turnId', 'tokenUsage'] :
@@ -155,7 +194,13 @@ export function managedCodexOutput(method: string, value: unknown, call?: Manage
       ['item/started', 'item/completed'].includes(method) ? ['threadId', 'turnId', 'item'] :
       method.startsWith('item/') ? ['threadId', 'turnId', 'itemId', 'delta', 'contentIndex', 'summaryIndex'] : ['threadId'];
     fields(value, keys);
-    if (method.endsWith('/delta') || method.endsWith('textDelta') || method.endsWith('summaryTextDelta')) {
+    boundedJson(value,1048576);
+    if (method === 'serverRequest/resolved' && !managedProtocolId(value.requestId)) deny();
+    if (method === 'thread/settings/updated' && ['model','modelProvider','modelReasoningEffort','reasoningEffort','effort','serviceTier','personality'].some(k =>
+        value[k] !== undefined && value[k] !== null && !text(value[k],128))) deny();
+    if (method === 'thread/settings/updated' && ((value.approvalPolicy !== undefined && value.approvalPolicy !== 'never') ||
+        (value.sandbox !== undefined && value.sandbox !== 'workspace-write'))) throw new AccountStoreError('ISOLATION_UNPROVEN');
+    if (method.endsWith('/delta') || method.endsWith('textDelta') || method.endsWith('summaryTextDelta') || method.endsWith('outputDelta')) {
       if (typeof value.delta !== 'string') deny();
     }
   }
@@ -195,4 +240,18 @@ export function managedCodexOutput(method: string, value: unknown, call?: Manage
   if (turnId !== undefined && !ref(turnId)) deny();
   return { value: sanitize(value), association: { kind: call ? 'result' : 'notification', method, threadId,
     requestedThreadId, turnId: ref(turnId) ? turnId : null } };
+}
+
+
+// Preserve only established, non-sensitive history failure classifications.
+// IDs and native exception prose never cross the managed error boundary.
+export function managedRuntimeError(method: string, value: unknown) {
+  if (object(value) && value.code === -32600 && typeof value.message === 'string' &&
+      ['thread/read','thread/resume'].includes(method)) {
+    if (/^no rollout found for thread id\b/i.test(value.message))
+      return {code:-32600,message:'no rollout found for thread id'};
+    if (/^thread .* already has an active writer$/i.test(value.message))
+      return {code:-32600,message:'thread managed already has an active writer'};
+  }
+  return {code:-32603,message:'Managed runtime request failed'};
 }

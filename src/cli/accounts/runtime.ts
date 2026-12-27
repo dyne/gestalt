@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { AccountStoreError } from './registry.ts';
 import type { openPrivateAccountRegistry } from './registry.ts';
 import type { createAccountLifecycle } from './lifecycle.ts';
-import type { CodexThreadOutput, CommandHandler, CommandInvocation, CommandStreams, Environment } from '../contracts.ts';
+import type { CodexProtocolDirection, CodexThreadOutput, CommandHandler, CommandInvocation, CommandStreams, Environment } from '../contracts.ts';
 import { setupPaths } from '../setup/context.ts';
 
 type Registry = Awaited<ReturnType<typeof openPrivateAccountRegistry>>;
@@ -23,6 +23,8 @@ export type CodexRuntimeHost = {
   assertAdmitted(binding: CodexRuntimeBinding, invocation: CommandInvocation): Promise<void>;
   validateThread(binding: CodexRuntimeBinding, method: string, params: unknown): Promise<void>;
   validateThreadOutput(binding: CodexRuntimeBinding, output: CodexThreadOutput): Promise<void>;
+  // Exact trusted policy snapshots/paths/tool schemas/actions, never caller assertions.
+  authorizeProtocol?(binding: CodexRuntimeBinding, direction: CodexProtocolDirection, method: string, value: unknown, request?: unknown): Promise<void>;
   settings(): Promise<unknown>;
   prepare(binding: CodexRuntimeBinding, settingsSnapshot: string): Promise<{ executable: string; environment: Environment; close(ownership: 'released' | 'unknown'): Promise<void> }>;
 };
@@ -277,14 +279,19 @@ export function createCodexRuntimeGate(registry: Registry, lifecycle: Lifecycle,
           }
         };
         const accountSession = Object.freeze({ nativeExecutable: executable, retainUnknown: () => { ownership = 'unknown'; },
-          validateResult: revalidate, validateOutput: async (output: CodexThreadOutput) => {
+          validateResult: revalidate, authorizeProtocol: async (direction: CodexProtocolDirection, method: string, value: unknown, request?: unknown) => {
+            await revalidate();
+            if (!host.authorizeProtocol) fail('OPERATION_DENIED');
+            await host.authorizeProtocol(selected, direction, method, structuredClone(value), request === undefined ? undefined : structuredClone(request));
+            await revalidate();
+          }, validateOutput: async (output: CodexThreadOutput) => {
             await revalidate();
             await host.validateThreadOutput(selected, Object.freeze({ ...output }));
             await revalidate();
           }, validateRequest: async (method: string, params: unknown) => {
             await lifecycle.withLease(lease, async () => {
               await revalidate();
-              if (/^(?:thread|turn)\//.test(method)) await host.validateThread(selected, method, params);
+              if (/^(?:thread|turn)\//.test(method) && method !== 'thread/list') await host.validateThread(selected, method, params);
               await revalidate();
             });
           } });

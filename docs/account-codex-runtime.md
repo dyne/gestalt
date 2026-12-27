@@ -170,3 +170,46 @@ Primary [Codex CLI reference](https://developers.openai.com/codex/cli/reference/
 was revalidated 2026-12-24 for config, profile, sandbox, remote and feature
 override behavior. Runtime capability/protection checks still belong to the
 actual installed build.
+
+
+## Managed relay compatibility
+
+The bounded managed protocol accepts approved thread config for skills, agent
+config files, reasoning effort, generated instructions and local MCP descriptors,
+and preserves full dynamic tool descriptors and schemas. These are structural
+checks, never authority: sensitive requests, scoped actions, tool calls/results,
+path-bearing results and session-level service events require the private host's
+`authorizeProtocol` port. It must compare against trusted immutable policy,
+workspace/skill/agent paths, complete tool schemas and permissions, catalog and
+action consent. Caller JSON, opaque IDs and successful validation cannot grant it.
+Missing authorization fails closed. Native admission remains independently closed.
+
+The relay's text turn elements, effort and user-message correlation, steering,
+scoped history/pagination, titles, unsubscribe, goal and background-terminal
+operations are supported with bounded fields. Thread lists filter unauthorized
+rows, then require disclosure authorization for the entire filtered view and
+paths. Model efforts survive metadata projection; skill errors expose fixed
+messages and an explicit errors array. Config layers are never returned raw.
+
+Bidirectional dynamic-tool and user-input calls have separate bounded ID maps,
+trusted thread/turn/action checks at delivery and response, and replay rejection.
+Only approved result shapes pass; raw error prose is replaced. Secret-input forms
+and unbound server requests are unsupported. Session-scoped MCP startup events
+need host authority for the exact trusted process; error text is bounded and
+unverified child exit/signal telemetry is withheld. Settings and tool streaming
+notifications retain trusted association checks after waits.
+
+Unsupported RPC extensions, arbitrary config/permissions/env, external schema
+references, nontext turn inputs, unrecognized tool result forms and unbound
+server requests fail closed. These limits need explicit reviewed capability work;
+there is no fallback to ambient native mode or weaker sandbox policy.
+
+
+Managed server requests become response-eligible only after host authorization
+and acknowledged publication. Responses pin the exact active request object and
+phase, recheck after authorization waits and at the native write, and are rejected
+if the native request resolved meanwhile. Resolution/closure clears pending
+payloads; bounded tombstones keep only opaque thread ID and lifecycle state,
+never arguments, questions or results. Native ID reuse and response replay fail
+closed. Already-dispatched asynchronous stream writes cannot be retracted; an
+invalid or closing scope never gains response eligibility from their completion.

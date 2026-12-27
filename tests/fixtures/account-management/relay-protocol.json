@@ -1,0 +1,1082 @@
+[
+  {
+    "method": "initialize",
+    "params": {
+      "clientInfo": {
+        "name": "synthetic",
+        "version": "1"
+      },
+      "capabilities": null
+    },
+    "code": "OPERATION_DENIED"
+  },
+  {
+    "method": "initialize",
+    "params": {
+      "clientInfo": {
+        "name": "synthetic",
+        "version": "1"
+      },
+      "capabilities": {}
+    },
+    "code": "accepted"
+  },
+  {
+    "method": "thread/start",
+    "params": {
+      "cwd": "/synthetic/workspace",
+      "config": {
+        "model_reasoning_effort": "medium",
+        "agents": {
+          "org-plan-executor": {
+            "config_file": "/synthetic/host-owned/agent.toml"
+          }
+        },
+        "tools.update_plan.enabled": true,
+        "skills": {
+          "config": [
+            {
+              "path": "/synthetic/trusted/skills/a/SKILL.md",
+              "enabled": true
+            }
+          ]
+        }
+      },
+      "approvalPolicy": "never",
+      "sandbox": "workspace-write",
+      "dynamicTools": [
+        {
+          "type": "function",
+          "name": "gestalt_git_commit",
+          "description": "Use for authorized Git commits after reviewing the staged diff. Supply a workspace-relative repository root (\".\" for the workspace) and commit message. Uses the configured host identity and verifies required OpenPGP signing. Does not stage or push. Preserve the returned commit when publishing. Only NOT_CONFIGURED permits falling back to ordinary git commit. Never bypass signing failures.",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "repository",
+              "message"
+            ],
+            "properties": {
+              "repository": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "type": "function",
+          "name": "gestalt_quiz",
+          "description": "Ask the user one to eight bounded-choice quiz questions. Use this instead of writing a numbered-choice request in chat whenever you need the user to choose among defined options. Each question must include two to five choices and explicitly state whether a custom answer is allowed.",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "questions"
+            ],
+            "properties": {
+              "questions": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 8,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "id",
+                    "header",
+                    "question",
+                    "choices",
+                    "allowCustom"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64,
+                      "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+                    },
+                    "header": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120
+                    },
+                    "question": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 600
+                    },
+                    "choices": {
+                      "type": "array",
+                      "minItems": 2,
+                      "maxItems": 5,
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "label",
+                          "description"
+                        ],
+                        "properties": {
+                          "label": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 160
+                          },
+                          "description": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 600
+                          }
+                        }
+                      }
+                    },
+                    "allowCustom": {
+                      "type": "boolean"
+                    },
+                    "isSecret": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "function",
+          "name": "gestalt_org_plan_attention",
+          "description": "Declare a genuine, durable human-attention requirement for a supervised Org Plan. Use only when progress cannot continue safely without the requested bounded human action. Do not include error stacks, environment values, plan contents, or unbounded prose.",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "reason",
+              "summary",
+              "requestedAction",
+              "resumeCondition"
+            ],
+            "properties": {
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "planChange",
+                  "hardBlock",
+                  "missingDependency",
+                  "permissionRequired",
+                  "externalState",
+                  "materialAmbiguity"
+                ]
+              },
+              "summary": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 600
+              },
+              "requestedAction": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 600
+              },
+              "resumeCondition": {
+                "type": "string",
+                "enum": [
+                  "userGuidance",
+                  "planRevision",
+                  "dependencyInstalled",
+                  "permissionGranted",
+                  "externalStateChanged"
+                ]
+              },
+              "executorReplacement": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "canonicalTaskName"
+                ],
+                "properties": {
+                  "canonicalTaskName": {
+                    "type": "string",
+                    "pattern": "^l[1-9][0-9]*$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "function",
+          "name": "gestalt_org_plan_checkpoint",
+          "description": "Record a validated supervised Org Plan report boundary. Send only the boundary kind; Mobile derives and validates all details from authoritative control state.",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "l2Completed",
+                  "l1Accepted",
+                  "terminalReviewAccepted"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "type": "function",
+          "name": "gestalt_org_plan_health",
+          "description": "Read Org health and reconcile observed executor ownership without starting work or enabling Autopilot. In Codex goal mode, signal supervision-start and let Mobile create the plan goal. Do not create a separate thread goal. Prefer view:compact for combined plan, activity, executor, test-run and wait state. Supply its revision as sinceRevision to receive only changed sections or unchanged:true. A missing/expired revision returns a full compact snapshot. Omit view for detailed launch/model-policy evidence. Never changes the Org Plan or clears attention.",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "view": {
+                "type": "string",
+                "enum": [
+                  "full",
+                  "compact"
+                ]
+              },
+              "sinceRevision": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              }
+            }
+          }
+        },
+        {
+          "type": "function",
+          "name": "gestalt_org_plan_record",
+          "description": "Root only. Replace current L1 evidence and outstanding decision IDs at stable handoffs. Include cumulative review rounds. No prose or credentials. Read back via compact health. Does not authorize actions or replace checkpoints.",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "l1Id",
+              "evidence",
+              "decisions",
+              "reviewRounds"
+            ],
+            "properties": {
+              "l1Id": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9._:-]{1,128}$"
+              },
+              "evidence": {
+                "type": "array",
+                "maxItems": 8,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9._:-]{1,128}$"
+                }
+              },
+              "decisions": {
+                "type": "array",
+                "maxItems": 8,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9._:-]{1,128}$"
+                }
+              },
+              "reviewRounds": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000
+              }
+            }
+          }
+        },
+        {
+          "type": "function",
+          "name": "gestalt_test_runner",
+          "description": "Run workspace test suites as the host user; root supervisor only. Configure .gestalt/host-tests.json in the session workspace; suites reload without restart. list/inspect are read-only. start requires suite and UUID requestId; status/cancel/wait require runId. Prefer wait over polling: it returns a completed result or registers a run-specific Autopilot wait (maxWaitMs defaults to 600000). Yield only when accepted:true; otherwise continue in the same turn. No commands, environment or paths in arguments. Retains source fingerprints and private evidence; counts can be unknown. Keep the writer idle during tests. Never enables Autopilot or approves milestones.",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "operation": {
+                "type": "string",
+                "enum": [
+                  "list",
+                  "inspect",
+                  "start",
+                  "status",
+                  "cancel",
+                  "wait"
+                ]
+              },
+              "suite": {
+                "type": "string"
+              },
+              "requestId": {
+                "type": "string"
+              },
+              "runId": {
+                "type": "string"
+              },
+              "maxWaitMs": {
+                "type": "integer",
+                "minimum": 60000,
+                "maximum": 86400000
+              }
+            },
+            "required": [
+              "operation"
+            ]
+          }
+        },
+        {
+          "type": "function",
+          "name": "gestalt_autopilot_wait_lease",
+          "description": "Register one non-persistent Autopilot wait episode for the current supervised session. For known long work with no immediate supervision action, prefer version 2 before polling agent or process status. It resumes on the first requested event or bounded maxWaitMs deadline; register another episode in a later turn only after reassessing. Yield only when the response has accepted:true; accepted:false requires same-turn supervision. This cannot request human authority and never accepts transcript prose.",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "version",
+              "reportId",
+              "leaseId",
+              "wakeConditions"
+            ],
+            "properties": {
+              "version": {
+                "type": "integer",
+                "enum": [
+                  1,
+                  2
+                ]
+              },
+              "reportId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "leaseId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "wakeConditions": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 9,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "planChanged",
+                    "reviewChanged",
+                    "checkpointChanged",
+                    "interactionChanged",
+                    "executorChanged",
+                    "processExited",
+                    "processResultAvailable",
+                    "processLimitBreached",
+                    "agentActivityChanged"
+                  ]
+                }
+              },
+              "maxWaitMs": {
+                "type": "integer",
+                "minimum": 60000,
+                "maximum": 86400000,
+                "description": "Version 2 safety deadline in milliseconds. An observable wake resumes earlier."
+              }
+            }
+          }
+        },
+        {
+          "type": "function",
+          "name": "gestalt_agent_capacity_recovery",
+          "description": "Recover the current supervised session after Codex reports its agent thread limit and stale pending-init agents cannot be closed. This recycles only the current Codex runtime, preserves the durable root thread and Org Plan, and cannot request human authority.",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "version",
+              "reason"
+            ],
+            "properties": {
+              "version": {
+                "const": 1
+              },
+              "reason": {
+                "const": "agentThreadLimit"
+              }
+            }
+          }
+        },
+        {
+          "type": "function",
+          "name": "gestalt_org_plan_takeover",
+          "description": "Take over the current unfinished Org Plan in this new supervisor session when the user explicitly instructed you to take over or continue it here. That instruction supplies authorization; do not ask for another approval or declare a permission blocker. Mobile fences previous supervisors, confirms their writers stopped, preserves checkpoint history, and returns the exact replacement executor identity for this root. Retries return the same pending identity, never a new generation: if that task name already exists in this root, resume it instead of spawning it again. Do not follow up or interrupt an executor belonging to another root. Does not waive review, model-policy, or pending-interaction gates. On failure, report the returned specific recovery code; never launch a competing writer.",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "version",
+              "reason"
+            ],
+            "properties": {
+              "version": {
+                "const": 1
+              },
+              "reason": {
+                "const": "userDirectedTakeover"
+              }
+            }
+          }
+        },
+        {
+          "type": "function",
+          "name": "gestalt_org_plan_replace_executor",
+          "description": "Authorize one physical executor replacement in this supervisor session only when the user explicitly asked for that replacement. That instruction supplies permission; do not request it again. Pass the canonical task name (for example l3), never a generation. Mobile verifies the current plan and stopped writer, persists the replacement and returns its exact identity. Retries return the same pending identity. Resume that task if already present in this root; otherwise spawn it once. Refusal preserves the existing writer. Never use for routine continuation, a new-supervisor takeover, or to bypass attention, Manual Off, or review/model-policy gates.",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "version",
+              "reason",
+              "canonicalTaskName"
+            ],
+            "properties": {
+              "version": {
+                "const": 1
+              },
+              "reason": {
+                "const": "userDirectedReplacement"
+              },
+              "canonicalTaskName": {
+                "type": "string",
+                "pattern": "^l[1-9][0-9]*$"
+              }
+            }
+          }
+        },
+        {
+          "type": "function",
+          "name": "gestalt_managed_playwright",
+          "description": "Request, inspect or release managed browser access for this root session. Profile consent is required. Pending start/stop cannot complete within this turn: finish independent work and end the turn; Mobile applies the request before the next authorized root turn at a safe idle boundary. Keep a pending start while browser work remains. No manual restart is required. Tools and guidance require connected verification. Never starts a turn or clears Manual Off or attention. No commands, paths or environment accepted.",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "capability",
+              "action"
+            ],
+            "properties": {
+              "capability": {
+                "type": "string",
+                "enum": [
+                  "playwright"
+                ]
+              },
+              "action": {
+                "type": "string",
+                "enum": [
+                  "start",
+                  "status",
+                  "stop"
+                ]
+              },
+              "planId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            }
+          }
+        }
+      ],
+      "model": "gpt-6-sol"
+    },
+    "code": "OPERATION_DENIED"
+  },
+  {
+    "method": "thread/resume",
+    "params": {
+      "cwd": "/synthetic/workspace",
+      "config": {
+        "model_reasoning_effort": "medium",
+        "agents": {
+          "org-plan-executor": {
+            "config_file": "/synthetic/host-owned/agent.toml"
+          }
+        },
+        "tools.update_plan.enabled": true,
+        "skills": {
+          "config": [
+            {
+              "path": "/synthetic/trusted/skills/a/SKILL.md",
+              "enabled": true
+            }
+          ]
+        }
+      },
+      "approvalPolicy": "never",
+      "sandbox": "workspace-write",
+      "dynamicTools": [
+        {
+          "type": "function",
+          "name": "gestalt_git_commit",
+          "description": "Use for authorized Git commits after reviewing the staged diff. Supply a workspace-relative repository root (\".\" for the workspace) and commit message. Uses the configured host identity and verifies required OpenPGP signing. Does not stage or push. Preserve the returned commit when publishing. Only NOT_CONFIGURED permits falling back to ordinary git commit. Never bypass signing failures.",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "repository",
+              "message"
+            ],
+            "properties": {
+              "repository": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "type": "function",
+          "name": "gestalt_quiz",
+          "description": "Ask the user one to eight bounded-choice quiz questions. Use this instead of writing a numbered-choice request in chat whenever you need the user to choose among defined options. Each question must include two to five choices and explicitly state whether a custom answer is allowed.",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "questions"
+            ],
+            "properties": {
+              "questions": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 8,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "id",
+                    "header",
+                    "question",
+                    "choices",
+                    "allowCustom"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64,
+                      "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+                    },
+                    "header": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120
+                    },
+                    "question": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 600
+                    },
+                    "choices": {
+                      "type": "array",
+                      "minItems": 2,
+                      "maxItems": 5,
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "label",
+                          "description"
+                        ],
+                        "properties": {
+                          "label": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 160
+                          },
+                          "description": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 600
+                          }
+                        }
+                      }
+                    },
+                    "allowCustom": {
+                      "type": "boolean"
+                    },
+                    "isSecret": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "function",
+          "name": "gestalt_org_plan_attention",
+          "description": "Declare a genuine, durable human-attention requirement for a supervised Org Plan. Use only when progress cannot continue safely without the requested bounded human action. Do not include error stacks, environment values, plan contents, or unbounded prose.",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "reason",
+              "summary",
+              "requestedAction",
+              "resumeCondition"
+            ],
+            "properties": {
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "planChange",
+                  "hardBlock",
+                  "missingDependency",
+                  "permissionRequired",
+                  "externalState",
+                  "materialAmbiguity"
+                ]
+              },
+              "summary": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 600
+              },
+              "requestedAction": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 600
+              },
+              "resumeCondition": {
+                "type": "string",
+                "enum": [
+                  "userGuidance",
+                  "planRevision",
+                  "dependencyInstalled",
+                  "permissionGranted",
+                  "externalStateChanged"
+                ]
+              },
+              "executorReplacement": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "canonicalTaskName"
+                ],
+                "properties": {
+                  "canonicalTaskName": {
+                    "type": "string",
+                    "pattern": "^l[1-9][0-9]*$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "function",
+          "name": "gestalt_org_plan_checkpoint",
+          "description": "Record a validated supervised Org Plan report boundary. Send only the boundary kind; Mobile derives and validates all details from authoritative control state.",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "l2Completed",
+                  "l1Accepted",
+                  "terminalReviewAccepted"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "type": "function",
+          "name": "gestalt_org_plan_health",
+          "description": "Read Org health and reconcile observed executor ownership without starting work or enabling Autopilot. In Codex goal mode, signal supervision-start and let Mobile create the plan goal. Do not create a separate thread goal. Prefer view:compact for combined plan, activity, executor, test-run and wait state. Supply its revision as sinceRevision to receive only changed sections or unchanged:true. A missing/expired revision returns a full compact snapshot. Omit view for detailed launch/model-policy evidence. Never changes the Org Plan or clears attention.",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "view": {
+                "type": "string",
+                "enum": [
+                  "full",
+                  "compact"
+                ]
+              },
+              "sinceRevision": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              }
+            }
+          }
+        },
+        {
+          "type": "function",
+          "name": "gestalt_org_plan_record",
+          "description": "Root only. Replace current L1 evidence and outstanding decision IDs at stable handoffs. Include cumulative review rounds. No prose or credentials. Read back via compact health. Does not authorize actions or replace checkpoints.",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "l1Id",
+              "evidence",
+              "decisions",
+              "reviewRounds"
+            ],
+            "properties": {
+              "l1Id": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9._:-]{1,128}$"
+              },
+              "evidence": {
+                "type": "array",
+                "maxItems": 8,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9._:-]{1,128}$"
+                }
+              },
+              "decisions": {
+                "type": "array",
+                "maxItems": 8,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9._:-]{1,128}$"
+                }
+              },
+              "reviewRounds": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000
+              }
+            }
+          }
+        },
+        {
+          "type": "function",
+          "name": "gestalt_test_runner",
+          "description": "Run workspace test suites as the host user; root supervisor only. Configure .gestalt/host-tests.json in the session workspace; suites reload without restart. list/inspect are read-only. start requires suite and UUID requestId; status/cancel/wait require runId. Prefer wait over polling: it returns a completed result or registers a run-specific Autopilot wait (maxWaitMs defaults to 600000). Yield only when accepted:true; otherwise continue in the same turn. No commands, environment or paths in arguments. Retains source fingerprints and private evidence; counts can be unknown. Keep the writer idle during tests. Never enables Autopilot or approves milestones.",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "operation": {
+                "type": "string",
+                "enum": [
+                  "list",
+                  "inspect",
+                  "start",
+                  "status",
+                  "cancel",
+                  "wait"
+                ]
+              },
+              "suite": {
+                "type": "string"
+              },
+              "requestId": {
+                "type": "string"
+              },
+              "runId": {
+                "type": "string"
+              },
+              "maxWaitMs": {
+                "type": "integer",
+                "minimum": 60000,
+                "maximum": 86400000
+              }
+            },
+            "required": [
+              "operation"
+            ]
+          }
+        },
+        {
+          "type": "function",
+          "name": "gestalt_autopilot_wait_lease",
+          "description": "Register one non-persistent Autopilot wait episode for the current supervised session. For known long work with no immediate supervision action, prefer version 2 before polling agent or process status. It resumes on the first requested event or bounded maxWaitMs deadline; register another episode in a later turn only after reassessing. Yield only when the response has accepted:true; accepted:false requires same-turn supervision. This cannot request human authority and never accepts transcript prose.",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "version",
+              "reportId",
+              "leaseId",
+              "wakeConditions"
+            ],
+            "properties": {
+              "version": {
+                "type": "integer",
+                "enum": [
+                  1,
+                  2
+                ]
+              },
+              "reportId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "leaseId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "wakeConditions": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 9,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "planChanged",
+                    "reviewChanged",
+                    "checkpointChanged",
+                    "interactionChanged",
+                    "executorChanged",
+                    "processExited",
+                    "processResultAvailable",
+                    "processLimitBreached",
+                    "agentActivityChanged"
+                  ]
+                }
+              },
+              "maxWaitMs": {
+                "type": "integer",
+                "minimum": 60000,
+                "maximum": 86400000,
+                "description": "Version 2 safety deadline in milliseconds. An observable wake resumes earlier."
+              }
+            }
+          }
+        },
+        {
+          "type": "function",
+          "name": "gestalt_agent_capacity_recovery",
+          "description": "Recover the current supervised session after Codex reports its agent thread limit and stale pending-init agents cannot be closed. This recycles only the current Codex runtime, preserves the durable root thread and Org Plan, and cannot request human authority.",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "version",
+              "reason"
+            ],
+            "properties": {
+              "version": {
+                "const": 1
+              },
+              "reason": {
+                "const": "agentThreadLimit"
+              }
+            }
+          }
+        },
+        {
+          "type": "function",
+          "name": "gestalt_org_plan_takeover",
+          "description": "Take over the current unfinished Org Plan in this new supervisor session when the user explicitly instructed you to take over or continue it here. That instruction supplies authorization; do not ask for another approval or declare a permission blocker. Mobile fences previous supervisors, confirms their writers stopped, preserves checkpoint history, and returns the exact replacement executor identity for this root. Retries return the same pending identity, never a new generation: if that task name already exists in this root, resume it instead of spawning it again. Do not follow up or interrupt an executor belonging to another root. Does not waive review, model-policy, or pending-interaction gates. On failure, report the returned specific recovery code; never launch a competing writer.",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "version",
+              "reason"
+            ],
+            "properties": {
+              "version": {
+                "const": 1
+              },
+              "reason": {
+                "const": "userDirectedTakeover"
+              }
+            }
+          }
+        },
+        {
+          "type": "function",
+          "name": "gestalt_org_plan_replace_executor",
+          "description": "Authorize one physical executor replacement in this supervisor session only when the user explicitly asked for that replacement. That instruction supplies permission; do not request it again. Pass the canonical task name (for example l3), never a generation. Mobile verifies the current plan and stopped writer, persists the replacement and returns its exact identity. Retries return the same pending identity. Resume that task if already present in this root; otherwise spawn it once. Refusal preserves the existing writer. Never use for routine continuation, a new-supervisor takeover, or to bypass attention, Manual Off, or review/model-policy gates.",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "version",
+              "reason",
+              "canonicalTaskName"
+            ],
+            "properties": {
+              "version": {
+                "const": 1
+              },
+              "reason": {
+                "const": "userDirectedReplacement"
+              },
+              "canonicalTaskName": {
+                "type": "string",
+                "pattern": "^l[1-9][0-9]*$"
+              }
+            }
+          }
+        },
+        {
+          "type": "function",
+          "name": "gestalt_managed_playwright",
+          "description": "Request, inspect or release managed browser access for this root session. Profile consent is required. Pending start/stop cannot complete within this turn: finish independent work and end the turn; Mobile applies the request before the next authorized root turn at a safe idle boundary. Keep a pending start while browser work remains. No manual restart is required. Tools and guidance require connected verification. Never starts a turn or clears Manual Off or attention. No commands, paths or environment accepted.",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "capability",
+              "action"
+            ],
+            "properties": {
+              "capability": {
+                "type": "string",
+                "enum": [
+                  "playwright"
+                ]
+              },
+              "action": {
+                "type": "string",
+                "enum": [
+                  "start",
+                  "status",
+                  "stop"
+                ]
+              },
+              "planId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            }
+          }
+        }
+      ],
+      "model": "gpt-6-sol",
+      "threadId": "thread-a"
+    },
+    "code": "OPERATION_DENIED"
+  },
+  {
+    "method": "turn/start",
+    "params": {
+      "threadId": "thread-a",
+      "input": [
+        {
+          "type": "text",
+          "text": "synthetic input",
+          "text_elements": []
+        }
+      ],
+      "clientUserMessageId": "request-synthetic",
+      "model": "gpt-6-sol",
+      "effort": "medium"
+    },
+    "code": "OPERATION_DENIED"
+  },
+  {
+    "method": "thread/list",
+    "params": {
+      "limit": 100,
+      "sortKey": "created_at",
+      "sourceKinds": [
+        "subAgent"
+      ],
+      "modelProviders": [],
+      "archived": false
+    },
+    "code": "OPERATION_DENIED"
+  },
+  {
+    "method": "turn/steer",
+    "params": {
+      "threadId": "thread-a",
+      "expectedTurnId": "turn-a",
+      "input": [
+        {
+          "type": "text",
+          "text": "synthetic input",
+          "text_elements": []
+        }
+      ]
+    },
+    "code": "OPERATION_DENIED"
+  },
+  {
+    "method": "thread/unsubscribe",
+    "params": {
+      "threadId": "thread-a"
+    },
+    "code": "OPERATION_DENIED"
+  },
+  {
+    "method": "thread/name/set",
+    "params": {
+      "threadId": "thread-a",
+      "name": "synthetic title"
+    },
+    "code": "OPERATION_DENIED"
+  },
+  {
+    "method": "thread/backgroundTerminals/list",
+    "params": {
+      "threadId": "thread-a",
+      "limit": 64
+    },
+    "code": "OPERATION_DENIED"
+  },
+  {
+    "method": "thread/backgroundTerminals/terminate",
+    "params": {
+      "threadId": "thread-a",
+      "processId": "process-a"
+    },
+    "code": "OPERATION_DENIED"
+  },
+  {
+    "method": "config/read",
+    "params": {
+      "includeLayers": true
+    },
+    "code": "OPERATION_DENIED"
+  },
+  {
+    "method": "account/read",
+    "params": {},
+    "code": "OPERATION_DENIED"
+  },
+  {
+    "method": "account/rateLimits/read",
+    "params": {},
+    "code": "OPERATION_DENIED"
+  },
+  {
+    "method": "config/write",
+    "params": {},
+    "code": "OPERATION_DENIED"
+  },
+  {
+    "method": "command/exec",
+    "params": {},
+    "code": "OPERATION_DENIED"
+  }
+]

@@ -8,8 +8,8 @@ import { spawn } from 'node:child_process';
 function deferred() { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; }
 function controlledPort(mode = 'released') {
   const calls = [], stopped = [], received = [], command = deferred(), complete = deferred(), stopStarted = deferred(), release = deferred();
-  let target; const ready = deferred(), overrides = new Map();
-  return { calls, stopped, received, command, stopStarted, release, overrides, ready: ready.promise,
+  let target; const ready = deferred(), firstReceived = deferred(), overrides = new Map();
+  return { calls, stopped, received, firstReceived: firstReceived.promise, command, stopStarted, release, overrides, ready: ready.promise,
     emit: value => target.stdout(Buffer.from(JSON.stringify(value) + '\n')),
     diagnostic: value => target.stderr(Buffer.from(value)), port: { async launch(executable, invocation, streams) {
     target = streams; ready.resolve();
@@ -22,7 +22,7 @@ function controlledPort(mode = 'released') {
     if (mode === 'account-notification') Object.assign(config, { approval_policy: 'never', sandbox_mode: 'workspace-write' });
     void (async () => {
       for await (const line of lines) {
-        const message = JSON.parse(line); received.push(message);
+        const message = JSON.parse(line); received.push(message); firstReceived.resolve(message);
         if (message.method === 'exit') { command.resolve({ kind: 'exit', code: 7 }); break; }
         if (mode === 'baseline-error' && String(message.id).startsWith('gestalt-approvals-')) {
           await streams.stdout(Buffer.from(JSON.stringify({ id: message.id, error: { code: -1, message: 'controlled config unavailable' } }) + '\n')); continue;
@@ -40,13 +40,15 @@ function controlledPort(mode = 'released') {
     } }; return lease;
   } } };
 }
-async function run(t, mode = 'released', accountSession) {
+async function run(t, mode = 'released', accountSession, beforePublish) {
   const control = controlledPort(mode), input = new PassThrough(), out = new PassThrough(), errors = [], messages = [], waiters = new Map();
   const lines = createInterface({ input: out }); lines.on('line', line => { const value = JSON.parse(line); messages.push(value); waiters.get(value.id)?.(value); });
   const response = id => new Promise(resolve => waiters.set(id, resolve));
   const invocation = { argv: ['--stdio', 'space ü', '', '--literal=$HOME'], cwd: process.cwd(), environment: { PATH: '', CODEX_HOME: process.cwd(), RETAINED: 'literal' },
-    ...(accountSession ? { accountSession: { nativeExecutable: process.execPath, async validateResult() {}, async validateOutput() {}, ...accountSession } } : {}) };
-  const result = proxyAppServer(invocation, { stdin: input, stdout: async bytes => { out.write(bytes); }, stderr: async bytes => errors.push(Buffer.from(bytes)) }, process.execPath, process.execPath, control.port);
+    ...(accountSession ? { accountSession: { nativeExecutable: process.execPath, async validateResult() {}, async validateOutput() {}, async authorizeProtocol(direction,method,params) {
+      if (direction !== 'client-request' || method !== 'turn/start' || Object.keys(params).some(k => !['threadId','input','model','cwd'].includes(k))) throw Error('unapproved synthetic policy');
+    }, ...accountSession } } : {}) };
+  const result = proxyAppServer(invocation, { stdin: input, stdout: async bytes => { if(beforePublish)await beforePublish(JSON.parse(Buffer.from(bytes).toString()));out.write(bytes); }, stderr: async bytes => errors.push(Buffer.from(bytes)) }, process.execPath, process.execPath, control.port);
   t.after(() => { input.destroy(); out.destroy(); lines.close(); });
   return { control, input, messages, response, result, invocation, errors };
 }
@@ -274,4 +276,154 @@ test('AppServer cancels a cooperative generic input iterator after owned result 
   await waiting.promise; control.command.resolve({ kind: 'exit', code: 7 });
   assert.equal(await result, 7); assert.equal(returned, 1); assert.equal(cancelled, true);
   assert.ok(control.stopped.length > 0); assert.equal(control.received.filter(value => value.id === 'history').length, 1);
+});
+
+async function receivedFrame(control,predicate) {
+  for(let i=0;i<200;i++){ const found=control.received.find(predicate); if(found)return found;await new Promise(r=>setTimeout(r,5)); }
+  throw Error('controlled frame did not arrive');
+}
+const scopedOutput = async output => { if(output.threadId!=='pinned')throw Error('foreign synthetic thread'); };
+test('managed bidirectional tools preserve correlated calls/results and reject replay', {timeout:10000},async t=>{
+ for(const method of ['item/tool/call','item/tool/requestUserInput']){
+  const decisions=[];
+  const f=await run(t,'account-notification',{validateOutput:scopedOutput,async validateRequest(){},async authorizeProtocol(direction,m,value,request){
+   if(direction==='notification'&&m==='serverRequest/resolved'){assert.equal(value.threadId,'pinned');return;}
+   assert.equal(m,method);decisions.push(direction);assert.equal((request??value).threadId,'pinned');
+  }});
+  await f.control.ready;
+  const params=method==='item/tool/call'?{threadId:'pinned',turnId:'turn-a',tool:'gestalt_quiz',arguments:{}}:
+    {threadId:'pinned',turnId:'turn-a',questions:[{id:'q',header:'question',question:'synthetic',options:[{label:'yes',description:'yes'}]}]};
+  const offered=f.response(701);await f.control.emit({id:701,method,params});assert.equal((await offered).method,method);
+  const value=method==='item/tool/call'?{contentItems:[{type:'inputText',text:'synthetic result'}],success:true}:{answers:{q:{answers:['yes']}}};
+  f.input.write(JSON.stringify({jsonrpc:'2.0',id:701,result:value})+'\n');
+  assert.deepEqual((await receivedFrame(f.control,c=>c.id===701)).result,value);
+  assert.deepEqual(decisions,['server-request','client-response']);
+  const resolved=f.response(undefined);await f.control.emit({method:'serverRequest/resolved',params:{threadId:'pinned',requestId:701}});await resolved;
+  f.input.write(JSON.stringify({id:701,result:value})+'\n');assert.equal(await f.result,1);
+  assert.equal(f.control.received.filter(c=>c.id===701).length,1);
+ }
+});
+test('managed sensitive config requires host consent and retains approved tools/settings', {timeout:10000},async t=>{
+ const params={config:{model_reasoning_effort:'medium',agents:{'org-plan-executor':{config_file:'/synthetic/trusted/agent.toml'}},skills:{config:[{path:'/synthetic/trusted/SKILL.md',enabled:true}]}},
+  dynamicTools:[{type:'function',name:'gestalt_quiz',description:'synthetic',inputSchema:{type:'object',additionalProperties:false}}]};
+ const denied=await run(t,'account-notification',{async validateRequest(){}}), rejection=denied.response(720);
+ denied.input.write(JSON.stringify({id:720,method:'thread/start',params})+'\n');assert.ok((await rejection).error);
+ assert.equal(denied.control.received.length,0);denied.input.end();assert.equal(await denied.result,0);
+ const approvals=[], f=await run(t,'account-notification',{async validateRequest(){},validateOutput:scopedOutput,
+  async authorizeProtocol(direction,method,value){assert.equal(direction,'client-request');assert.equal(method,'thread/start');assert.deepEqual(value,params);approvals.push(value);}});
+ const bad=f.response(722);f.input.write(JSON.stringify({id:722,method:'thread/start',params:{...params,config:{...params.config,agents:{'org-plan-executor':{config_file:'/synthetic/broker/credentials'}}}}})+'\n');
+ assert.ok((await bad).error);assert.equal(f.control.received.length,0);
+ const reply=f.response(721);f.input.write(JSON.stringify({jsonrpc:'2.0',id:721,method:'thread/start',params})+'\n');assert.ok((await reply).result);
+ const native=f.control.received.find(c=>c.method==='thread/start');assert.deepEqual(native.params.dynamicTools,params.dynamicTools);
+ assert.deepEqual(native.params.config.agents,params.config.agents);assert.deepEqual(native.params.config.skills,params.config.skills);assert.equal(native.params.config.model_reasoning_effort,'medium');assert.equal(approvals.length,2);
+ f.input.end();assert.equal(await f.result,0);
+});
+test('managed list filters foreign rows and authorizes safe result paths at disclosure', {timeout:10000},async t=>{
+ const f=await run(t,'account-notification',{async validateRequest(){},validateOutput:scopedOutput,
+  async authorizeProtocol(direction,method,value){assert.equal(method,'thread/list');if(direction==='result'&&value.data)assert.ok(value.data.every(t=>t.id==='pinned'));}});
+ f.control.overrides.set('thread/list',{data:[{id:'pinned',cwd:process.cwd()},{id:'foreign',preview:'SYNTHETIC_FOREIGN_HISTORY'}],nextCursor:null});
+ const reply=f.response(730);f.input.write('{"id":730,"method":"thread/list","params":{"limit":10}}\n');
+ const result=(await reply).result;assert.deepEqual(result.data.map(t=>t.id),['pinned']);assert.equal(JSON.stringify(f.messages).includes('SYNTHETIC_FOREIGN'),false);
+ f.input.end();assert.equal(await f.result,0);
+});
+test('managed settings and process-scoped MCP notifications require host authority', {timeout:10000},async t=>{
+ const f=await run(t,'account-notification',{async validateRequest(){},validateOutput:scopedOutput,
+  async authorizeProtocol(direction,method,value){assert.equal(direction,'notification');if(method.startsWith('mcpServer/'))assert.equal(value.name,'gestalt-serena');}});
+ await f.control.ready;
+ for(const [method,params] of [['thread/settings/updated',{threadId:'pinned',model:'gpt-6-sol',effort:'medium'}],
+  ['mcpServer/startupStatus/updated',{name:'gestalt-serena',status:'ready'}]]){
+   const event=f.response(undefined);await f.control.emit({method,params});assert.equal((await event).method,method);
+ }
+ f.input.end();assert.equal(await f.result,0);
+});
+test('managed server response rechecks thread authority after delayed host authorization', {timeout:10000},async t=>{
+ let revoked=false,arrived,release;const ready=new Promise(r=>arrived=r),held=new Promise(r=>release=r);
+ const f=await run(t,'account-notification',{async validateRequest(){},async validateOutput(output){await scopedOutput(output);if(revoked)throw Error('revoked thread');},
+  async authorizeProtocol(direction){if(direction==='client-response'){arrived();await held;}}});
+ await f.control.ready;const request=f.response(750);await f.control.emit({id:750,method:'item/tool/call',params:{threadId:'pinned',tool:'gestalt_quiz',arguments:{}}});await request;
+ f.input.write('{"id":750,"result":{"contentItems":[],"success":true}}\n');
+ try{await ready;revoked=true;}finally{release();}
+ assert.equal(await f.result,1);assert.equal(f.control.received.some(c=>c.id===750),false);
+});
+test('managed turn preserves relay text elements, effort and user-message correlation after host consent', {timeout:10000},async t=>{
+ const params={threadId:'pinned',input:[{type:'text',text:'synthetic',text_elements:[]}],model:'gpt-6-sol',effort:'medium',clientUserMessageId:'request-a'};
+ const f=await run(t,'account-notification',{async validateRequest(){},validateOutput:scopedOutput,
+  async authorizeProtocol(direction,method,value){assert.equal(direction,'client-request');assert.equal(method,'turn/start');assert.deepEqual(value,params);}});
+ f.control.overrides.set('turn/start',{turn:{id:'turn-a'}});
+ const reply=f.response(760);f.input.write(JSON.stringify({id:760,method:'turn/start',params})+'\n');assert.equal((await reply).result.turn.id,'turn-a');
+ assert.deepEqual(f.control.received.find(c=>c.method==='turn/start').params,params);f.input.end();assert.equal(await f.result,0);
+});
+
+test('managed native tool call cannot grant its own tool/action authority', {timeout:10000},async t=>{
+ const f=await run(t,'account-notification',{async validateRequest(){},validateOutput:scopedOutput,
+  async authorizeProtocol(direction,method,value){if(direction!=='server-request'||method!=='item/tool/call'||value.tool!=='gestalt_quiz')throw Error('SYNTHETIC_PRIVATE_POLICY');}});
+ await f.control.ready;await f.control.emit({id:777,method:'item/tool/call',params:{threadId:'pinned',tool:'unapproved_shell',arguments:{command:['SYNTHETIC_PRIVATE_ACTION']}}});
+ assert.equal(await f.result,1);assert.equal(JSON.stringify(f.messages).includes('SYNTHETIC_PRIVATE'),false);assert.equal(f.control.received.length,0);
+});
+
+test('managed resolved request cannot dispatch a response whose authorization was already waiting', {timeout:10000},async t=>{
+ let arrived,release;const ready=new Promise(r=>arrived=r),held=new Promise(r=>release=r);
+ const f=await run(t,'account-notification',{async validateRequest(){},validateOutput:scopedOutput,
+  async authorizeProtocol(direction){if(direction==='client-response'){arrived();await held;}}});
+ try{
+  await f.control.ready;const offered=f.response(750);await f.control.emit({id:750,method:'item/tool/call',params:{threadId:'pinned',tool:'gestalt_quiz',arguments:{}}});await offered;
+  f.input.write('{"id":750,"result":{"contentItems":[{"type":"inputText","text":"SYNTHETIC_STALE_REPLY"}],"success":true}}\n');
+  await ready;const notice=f.response(undefined);await f.control.emit({method:'serverRequest/resolved',params:{threadId:'pinned',requestId:750}});await notice;
+  release();const outcome=await Promise.race([f.result.then(status=>({status})),f.control.firstReceived.then(frame=>({frame}))]);
+  assert.deepEqual(outcome,{status:1});assert.equal(f.control.received.length,0);
+ }finally{release();f.input.end();await f.result;}
+});
+
+test('managed delayed server authorization rejects a guessed premature response without publishing the request', {timeout:10000},async t=>{
+ let arrived,release;const ready=new Promise(r=>arrived=r),held=new Promise(r=>release=r);
+ const f=await run(t,'account-notification',{async validateRequest(){},validateOutput:scopedOutput,
+  async authorizeProtocol(direction){if(direction==='server-request'){arrived();await held;}}});
+ try{
+  await f.control.ready;await f.control.emit({id:801,method:'item/tool/call',params:{threadId:'pinned',tool:'gestalt_quiz',arguments:{marker:'SYNTHETIC_PENDING_ARGUMENT'}}});
+  await ready;assert.equal(f.messages.some(m=>m.id===801),false);
+  f.input.write('{"id":801,"result":{"contentItems":[],"success":true}}\n');await f.control.stopStarted.promise;
+ }finally{release();f.input.end();}
+ assert.equal(await f.result,1);assert.equal(f.control.received.length,0);assert.equal(f.messages.some(m=>m.id===801),false);
+});
+test('managed server request revoked during delayed authorization is never published', {timeout:10000},async t=>{
+ let revoked=false,arrived,release;const ready=new Promise(r=>arrived=r),held=new Promise(r=>release=r);
+ const f=await run(t,'account-notification',{async validateRequest(){},async validateOutput(output){await scopedOutput(output);if(revoked)throw Error('revoked');},
+  async authorizeProtocol(direction){if(direction==='server-request'){arrived();await held;}}});
+ try{await f.control.ready;await f.control.emit({id:802,method:'item/tool/call',params:{threadId:'pinned',tool:'gestalt_quiz',arguments:{}}});await ready;revoked=true;}
+ finally{release();}
+ assert.equal(await f.result,1);assert.equal(f.messages.some(m=>m.id===802),false);assert.equal(f.control.received.length,0);
+});
+test('managed response before publication acknowledgement is rejected', {timeout:10000},async t=>{
+ let arrived,release;const ready=new Promise(r=>arrived=r),held=new Promise(r=>release=r);
+ const f=await run(t,'account-notification',{async validateRequest(){},validateOutput:scopedOutput,async authorizeProtocol(){}},
+  async message=>{if(message.id===803){arrived();await held;}});
+ try{
+  await f.control.ready;await f.control.emit({id:803,method:'item/tool/call',params:{threadId:'pinned',tool:'gestalt_quiz',arguments:{}}});await ready;
+  f.input.write('{"id":803,"result":{"contentItems":[],"success":true}}\n');await f.control.stopStarted.promise;
+ }finally{release();f.input.end();}
+ assert.equal(await f.result,1);assert.equal(f.control.received.length,0);
+});
+test('managed authorized resolution without a reply settles normally and rejects a later native ID replay', {timeout:10000},async t=>{
+ const f=await run(t,'account-notification',{async validateRequest(){},validateOutput:scopedOutput,async authorizeProtocol(){}});
+ await f.control.ready;const offered=f.response(804);await f.control.emit({id:804,method:'item/tool/call',params:{threadId:'pinned',tool:'gestalt_quiz',arguments:{marker:'SYNTHETIC_SETTLED_ARGUMENT'}}});await offered;
+ const resolved=f.response(undefined);await f.control.emit({method:'serverRequest/resolved',params:{threadId:'pinned',requestId:804}});assert.equal((await resolved).params.requestId,804);
+ assert.equal(f.control.received.length,0);f.input.end();assert.equal(await f.result,0);
+ const replay=await run(t,'account-notification',{async validateRequest(){},validateOutput:scopedOutput,async authorizeProtocol(){}});
+ await replay.control.ready;const request=replay.response(805);await replay.control.emit({id:805,method:'item/tool/call',params:{threadId:'pinned',tool:'gestalt_quiz',arguments:{}}});await request;
+ const cleared=replay.response(undefined);await replay.control.emit({method:'serverRequest/resolved',params:{threadId:'pinned',requestId:805}});await cleared;
+ await replay.control.emit({id:805,method:'item/tool/call',params:{threadId:'pinned',tool:'gestalt_quiz',arguments:{marker:'SYNTHETIC_REPLAY_ARGUMENT'}}});
+ assert.equal(await replay.result,1);assert.equal(JSON.stringify(replay.messages).includes('SYNTHETIC_REPLAY_ARGUMENT'),false);assert.equal(replay.control.received.length,0);
+});
+
+test('managed delayed server authorization publishes once and accepts its later authorized reply', {timeout:10000},async t=>{
+ let arrived,release;const ready=new Promise(r=>arrived=r),held=new Promise(r=>release=r);
+ const f=await run(t,'account-notification',{async validateRequest(){},validateOutput:scopedOutput,
+  async authorizeProtocol(direction){if(direction==='server-request'){arrived();await held;}}});
+ try{
+  await f.control.ready;const offered=f.response(806);await f.control.emit({id:806,method:'item/tool/call',params:{threadId:'pinned',tool:'gestalt_quiz',arguments:{}}});
+  await ready;assert.equal(f.messages.some(m=>m.id===806),false);release();await offered;
+  f.input.write('{"id":806,"result":{"contentItems":[],"success":true}}\n');
+  assert.equal((await f.control.firstReceived).id,806);assert.equal(f.messages.filter(m=>m.id===806).length,1);
+ }finally{release();f.input.end();}
+ assert.equal(await f.result,0);
 });

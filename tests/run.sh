@@ -51,6 +51,7 @@ node --test "$repo_root/tests/github-account-manager.test.mjs"
 node --test "$repo_root/tests/github-repository-resolver.test.mjs"
 node --test "$repo_root/tests/github-operation-broker.test.mjs"
 node --test "$repo_root/tests/github-operation-matrix.test.mjs"
+node --test "$repo_root/tests/git-https-transfer.test.mjs"
 node --test "$repo_root/tests/codex-account-runtime.test.mjs" "$repo_root/tests/codex-runtime-interop.test.mjs"
 npm --prefix "$repo_root" run typecheck:cli
 npm --prefix "$repo_root" run build:cli

@@ -31,5 +31,21 @@ test('Gestalt reuses the Mobile identity and appends signing policy without chan
   await applyGitIdentity(env);
   assert.equal(config('commit.gpgsign'),'false');
   await save({...identity,fingerprint:'bad'});
-  await assert.rejects(applyGitIdentity({...base}),/Git settings/);
+  await assert.rejects(applyGitIdentity({...base}), /Configuration → Git and GPG → Git commits\./);
+});
+
+test('absent or empty managed identity preserves independent author/committer and existing required-sign policy', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'gestalt-git-inherited-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const inherited = { HOME: directory, GIT_AUTHOR_NAME: 'Author', GIT_AUTHOR_EMAIL: 'author@example.invalid',
+    GIT_COMMITTER_NAME: 'Committer', GIT_COMMITTER_EMAIL: 'committer@example.invalid',
+    GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'commit.gpgsign', GIT_CONFIG_VALUE_0: 'true',
+    GIT_CONFIG_KEY_1: 'user.signingkey', GIT_CONFIG_VALUE_1: 'B'.repeat(40) };
+  for (const empty of [false, true]) {
+    if (empty) {
+      const settings = join(directory, '.codex-gestalt', 'gestalt-mobile'); await mkdir(settings, { recursive: true });
+      await writeFile(join(settings, 'git.json'), JSON.stringify({ name: '', email: '', fingerprint: '' }), { mode: 0o600 });
+    }
+    const environment = { ...inherited }; await applyGitIdentity(environment); assert.deepEqual(environment, inherited);
+  }
 });

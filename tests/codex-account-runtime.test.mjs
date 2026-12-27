@@ -342,7 +342,10 @@ async function installEngine(f) {
         Object.keys(params).some(k => !['threadId','input','model'].includes(k))) throw Error('synthetic policy denied');
   };
   const engine = join(f.dir, 'trusted-engine.mjs');
-  await writeFile(engine, await readFile(join(root, 'tests/fixtures/account-management/codex-runtime-engine.mjs')), { mode: 0o755 });
+  // The isolated PATH excludes setup-node. The synthetic MCP bridge must
+  // report the same Node executable as the manager running these tests.
+  const source = await readFile(join(root, 'tests/fixtures/account-management/codex-runtime-engine.mjs'), 'utf8');
+  await writeFile(engine, source.replace(/^#!\/usr\/bin\/env node\n/, () => `#!${process.execPath}\n`), { mode: 0o755 });
   f.nativeExecutable = engine;
   const original = f.host.prepare;
   f.host.prepare = async (binding, settings) => {

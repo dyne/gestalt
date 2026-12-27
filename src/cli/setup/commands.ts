@@ -12,6 +12,7 @@ import { manageSkills } from '../runtime/skills-owner.mjs';
 import { DiagnosticContext, doctor, version } from '../runtime/diagnostics.ts';
 import { installWindowsSerena } from '../runtime/serena/windows-install.ts';
 import { codexHelp, maintainCodex } from './codex.ts';
+import { assertLegacyCodexInstallation } from '../accounts/runtime.ts';
 
 export type UpdateComponent = typeof updateComponents[number];
 export interface UpdateOptions { readonly component: UpdateComponent; readonly extra: boolean; readonly help: boolean }
@@ -204,7 +205,9 @@ export function createSetupHandlers(metadata: CliMetadata, operations: SetupOper
     let context: SetupContext | undefined;
     try {
       const environment = scratchEnvironment(invocation.environment);
-      context = new SetupContext({ ...invocation, environment }, streams, await setupPaths(environment, ownershipHelper), metadata.version,
+      const paths = await setupPaths(environment, ownershipHelper);
+      await assertLegacyCodexInstallation(environment, invocation.argv, paths.gestaltHome);
+      context = new SetupContext({ ...invocation, environment }, streams, paths, metadata.version,
         managed?.commands, managed?.signal);
       context.check();
       return await body(context, invocation.argv);

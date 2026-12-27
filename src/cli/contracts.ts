@@ -19,11 +19,25 @@ export type TargetArchitecture = 'x64' | 'arm64';
 export type Environment = Readonly<Record<string, string | undefined>>;
 export type Bytes = Uint8Array;
 
-/** Caller passes tokens, never shell source. Diagnostics must stay off protocol stdout. */
+/** Trusted host verifies native output association, including newly created/forked IDs. */
+export type CodexThreadOutput = Readonly<{
+  kind: 'result' | 'notification'; method: string; threadId: string;
+  requestedThreadId: string | null; turnId: string | null;
+}>;
+/** Caller passes tokens, never shell source. Diagnostics stay off protocol stdout. */
 export interface CommandInvocation {
   readonly argv: readonly string[];
   readonly cwd: string;
   readonly environment: Environment;
+  /** Trusted account host revocation source; never deserialized from argv/env. */
+  readonly accountSignal?: AbortSignal;
+  readonly accountSession?: {
+    nativeExecutable: string;
+    validateRequest(method: string, params: unknown): Promise<void>;
+    validateResult(): Promise<void>;
+    validateOutput(output: CodexThreadOutput): Promise<void>;
+    retainUnknown?(): void;
+  };
 }
 export interface CommandStreams {
   readonly stdin: AsyncIterable<Bytes>;

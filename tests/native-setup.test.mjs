@@ -446,7 +446,7 @@ test("Codex update uses the launcher's own updater and guards unsupported and np
   }
   const calls = [], logs = [], environment = { PATH: cached, CODEX_MANAGED_BY_NPM: '1' };
   let supportsUpdate = true;
-  const context = { paths, environment, invocation: { cwd: root }, log: async message => logs.push(message),
+  const context = { paths, environment, invocation: { cwd: root, argv: [] }, log: async message => logs.push(message),
     check() {}, listen: () => () => {}, run: async (target, argv, options) => {
       calls.push({ target, argv, environment: options.environment, cwd: options.cwd });
       return supportsUpdate ? 'Commands:\n  update  Update Codex\n' : 'Commands:\n  exec  Run Codex\n';
@@ -498,7 +498,7 @@ test('npm Codex updates its private prefix and the next invocation selects it', 
   const calls = [];
   const environment = { PATH: systemBin, NPM_CONFIG_GLOBAL: 'true', npm_config_prefix: system };
   const context = {
-    paths, environment, invocation: { cwd: root }, log: async () => {},
+    paths, environment, invocation: { cwd: root, argv: [] }, log: async () => {},
     check() {}, listen: () => () => {}, canRollback: () => true,
     storage: async directory => {
       assert.equal(directory, prefix);

@@ -93,6 +93,28 @@ JS
 trap cleanup EXIT
 
 # Kept in the distributed manager: installed launchers have no adjacent modules.
+assert_legacy_codex_account() {
+  [[ ${1:-} == -- ]] && shift
+  assert_legacy_codex_account_canonical "$@"
+}
+
+assert_legacy_codex_account_canonical() {
+  local token variable
+  for token in "$@"; do
+    [[ $token == -- ]] && break
+    case $token in --account | --account=*) die 'MANAGED_UNSUPPORTED' ;; esac
+  done
+  for variable in ${!GESTALT_@}; do
+    case $variable in GESTALT_CODEX_ACCOUNT* | GESTALT_ACCOUNT_BINDING* | GESTALT_MANAGED_ACCOUNT*) die 'MANAGED_UNSUPPORTED' ;; esac
+  done
+  if [[ -e $gestalt_home/account-management/configured || -L $gestalt_home/account-management/configured ]]; then
+    die 'DOWNGRADE_DENIED'
+  fi
+  if [[ -e $gestalt_home/account-management && ! -x $gestalt_home/account-management ]]; then
+    die 'ACCOUNT_UNAVAILABLE'
+  fi
+}
+
 session_scratch_runtime() {
   cat <<'SCRATCH_JS'
 // BEGIN SESSION SCRATCH RUNTIME
@@ -4608,6 +4630,7 @@ NODE
 }
 
 command_install() {
+  assert_legacy_codex_account "$@"
   parse_setup_options "$@"
   prepare_agents_homes
   command_skills install
@@ -4617,6 +4640,7 @@ command_install() {
 }
 
 command_update() {
+  assert_legacy_codex_account "$@"
   parse_update_options "$@"
   case $update_component in
     codex)
@@ -4736,6 +4760,7 @@ process_is_live() {
 }
 
 command_update_restart() {
+  assert_legacy_codex_account "$@"
   local relay_pid restart_state restart_log restart_lock worker_pid manager_target
 
   parse_update_options "$@"
@@ -4797,6 +4822,7 @@ retire_mobile_restart_arguments() {
 }
 
 command_update_restart_worker() {
+  assert_legacy_codex_account "$@"
   local -r relay_pid=${1:-}
   local -r restart_state=${2:-}
   local -r worker_extra_skills=${3:-false}
@@ -5999,6 +6025,7 @@ NODE
 }
 
 command_cli() {
+  assert_legacy_codex_account "$@"
   check_node_version
   require_command codex
   strip_separator "$@"
@@ -6015,6 +6042,7 @@ command_cli() {
 }
 
 command_cli_owned() {
+  assert_legacy_codex_account_canonical "$@"
   check_node_version
   require_command codex
   verify_context_mode_installation
@@ -6057,6 +6085,9 @@ prepare_codex_approval_launcher() {
 # Mobile supplies dynamic MCP tables directly to Codex. Normalize at the final
 # host launch boundary, after those tables are composed, not just in config.toml.
 command_codex_app_server() {
+  assert_legacy_codex_account "$@"
+  strip_separator "$@"
+  set -- "${forwarded_args[@]}"
   local native_codex=${1:-}
   [[ $native_codex == /* && -x $native_codex ]] || die 'native Codex executable is missing'
   shift
@@ -6318,6 +6349,7 @@ codex_component_unavailable() {
 }
 
 codex_component() {
+  assert_legacy_codex_account
   local action=$1 mode=$2 selected entry help
   if ! selected=$(codex_component_path) || [[ $selected != /* ]]; then
     codex_component_unavailable "$mode" 'Codex is not installed on the selected absolute PATH'
@@ -6363,6 +6395,7 @@ codex_component() {
 }
 
 command_codex() {
+  assert_legacy_codex_account "$@"
   case "${1:-help}:$#" in
     help:0|help:1|-h:1|--help:1) printf 'Usage: gestalt codex version|doctor|update\n' ;;
     version:1|doctor:1|update:1) codex_component "$1" required ;;

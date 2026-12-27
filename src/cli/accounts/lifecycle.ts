@@ -270,9 +270,15 @@ export function createAccountLifecycle(registry: Registry, vault: LifecycleVault
       throw error;
     }
   }
-  async function activate(accountRef: string, action: 'authenticate' | 'replace'): Promise<Outcome> {
+  async function activate(accountRef: string, action: 'authenticate' | 'replace', refreshLease?: Lease): Promise<Outcome> {
     const { account, installationRef } = await row(accountRef);
     const { record, minimum } = await authority(installationRef, accountRef, true);
+    if (refreshLease && (leases.get(refreshLease.leaseRef)?.lease !== refreshLease ||
+        account.status !== 'active' || record.status !== 'active' || record.closePending ||
+        record.principalRef !== refreshLease.principalRef ||
+        record.credentialGeneration !== refreshLease.credentialGeneration || record.sessionEpoch !== refreshLease.sessionEpoch ||
+        record.revision !== minimum.revision || record.credentialGeneration !== minimum.credentialGeneration ||
+        record.sessionEpoch !== minimum.sessionEpoch)) fail('REVOKED');
     if (account.status === 'forgotten' || record.status === 'forgotten' || minimum.tombstoned) fail('REVOKED');
     if (minimum.revocation || (record.action === 'revoke' && unresolved(record.provider))) fail('REQUEST_CONFLICT');
     if (record.principalRef !== account.principalRef || record.kind !== account.kind) fail('PRINCIPAL_MISMATCH');
@@ -367,6 +373,12 @@ export function createAccountLifecycle(registry: Registry, vault: LifecycleVault
       return activate(account.accountRef, 'authenticate');
     },
     async replace(accountRef: string) { return activate(accountRef, 'replace'); },
+    // Refresh cannot authenticate a signed-out principal. Pin the protected
+    // revision before staging; a concurrent logout wins or makes this CAS fail.
+    async refresh(lease: Lease) {
+      if (leases.get(lease?.leaseRef)?.lease !== lease) fail('BINDING_INVALID');
+      return activate(lease.accountRef, 'replace', lease);
+    },
     async invalidateAccount(accountRef: string, action: 'forget' | 'logout' | 'revoke'): Promise<Outcome> {
       if (!['forget', 'logout', 'revoke'].includes(action)) fail('REQUEST_INVALID');
       const { account, installationRef } = await row(accountRef);
@@ -464,6 +476,12 @@ export function createAccountLifecycle(registry: Registry, vault: LifecycleVault
         credentialGeneration: record.credentialGeneration, sessionEpoch: record.sessionEpoch });
       leases.set(lease.leaseRef, { lease, signals: new Set() });
       return lease;
+    },
+    releaseLease(lease: Lease) {
+      const entry = leases.get(lease?.leaseRef);
+      if (!entry || entry.lease !== lease) return;
+      entry.signals.forEach(signal => signal.abort());
+      leases.delete(lease.leaseRef);
     },
     async withLease<T>(lease: Lease, operation: (signal: AbortSignal) => Promise<T>): Promise<T> {
       const entry = leases.get(lease?.leaseRef);

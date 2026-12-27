@@ -17,6 +17,11 @@ export type RegistrySnapshot = {
   version: 1; installationRef: string; configured: true; revision: number;
   accounts: AccountMetadata[]; defaults: Record<Kind, string | null>;
 };
+export type GitHubRepositoryBinding = {
+  workspaceRef: string; repositoryRef: string; workspaceRoot: string; repositoryRoot: string;
+  commonDirectory: string; remoteName: string; accountRef: string; host: 'github.com'; ownerId: string; repositoryId: string;
+};
+type GitHubBindings = { version: 1; revision: number; installationRef: string; bindings: GitHubRepositoryBinding[] };
 type RegistryOptions = { directory: string; workspaceRoots: string[]; sharedHomes: string[] };
 
 // Host-internal storage only. No RPC, model input, credentials or runtime grants.
@@ -290,6 +295,88 @@ class PrivateRegistry {
       return row;
     });
   }
+  // Notification metadata only, never credential authority. Keep one claim per
+  // threshold/current generation across schedulers and host restarts.
+  async claimGitHubReminder(accountRef: string, generation: number, threshold: number) {
+    if (!reference(accountRef) || !positive(generation) || ![14, 7, 1, 0].includes(threshold)) fail('REQUEST_INVALID');
+    return this.#locked(async () => {
+      const snapshot = await this.#read();
+      const current = snapshot.accounts.find(row => row.accountRef === accountRef && row.kind === 'github' &&
+        row.status === 'active' && row.credentialGeneration === generation);
+      if (!current) fail('CREDENTIAL_STALE');
+      let claims: { accountRef: string; generation: number; threshold: number }[] = [];
+      try {
+        const value: unknown = JSON.parse(await this.#readFile('github-reminders.json', 1024 * 1024));
+        if (!Array.isArray(value) || value.length > 4096 || value.some(item =>
+          !exact(item, ['accountRef', 'generation', 'threshold']) || !reference(item.accountRef) ||
+          !positive(item.generation) || ![14, 7, 1, 0].includes(Number(item.threshold)) || typeof item.threshold !== 'number')) fail();
+        claims = value;
+      } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+      claims = claims.filter(item => snapshot.accounts.some(row => row.accountRef === item.accountRef && row.kind === 'github' &&
+        row.status === 'active' && row.credentialGeneration === item.generation));
+      if (claims.some(item => item.accountRef === accountRef && item.generation === generation && item.threshold === threshold)) return false;
+      claims.push({ accountRef, generation, threshold });
+      const pending = this.#path('pending-' + randomUUID());
+      const file = await open(pending, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+      try {
+        await file.writeFile(JSON.stringify(claims) + '\n'); await file.sync();
+        await this.#verifyDirectory(); await rename(pending, this.#path('github-reminders.json')); await this.#handle.sync();
+      } finally { await file.close(); await unlink(pending).catch(error => { if (error.code !== 'ENOENT') throw error; }); }
+      return true;
+    });
+  }
+  async #writeGitHubBindings(value: GitHubBindings, guard?: () => void) {
+    const bytes = JSON.stringify(value) + '\n';
+    if (Buffer.byteLength(bytes) > 2 * 1024 * 1024) fail('REGISTRY_LIMIT');
+    const pending = this.#path('pending-' + randomUUID());
+    const file = await open(pending, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+    try {
+      await file.writeFile(bytes); await file.sync();
+      await this.#verifyDirectory(); guard?.();
+      await rename(pending, this.#path('github-bindings.json')); await this.#handle.sync();
+    } finally { await file.close(); await unlink(pending).catch(error => { if (error.code !== 'ENOENT') throw error; }); }
+  }
+  async #readGitHubBindings(): Promise<GitHubBindings> {
+    const snapshot = await this.#read();
+    let marker: string;
+    try { marker = await this.#readFile('github-bindings-configured', 128); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      try { await lstat(this.#path('github-bindings.json')); return fail(); }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+      const handle = await open(this.#path('github-bindings-configured'),
+        constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+      try { await handle.writeFile(snapshot.installationRef); await handle.sync(); } finally { await handle.close(); }
+      await this.#handle.sync();
+      await this.#writeGitHubBindings({ version: 1, revision: 1, installationRef: snapshot.installationRef, bindings: [] });
+      marker = snapshot.installationRef;
+    }
+    const value: unknown = JSON.parse(await this.#readFile('github-bindings.json', 2 * 1024 * 1024));
+    if (marker !== snapshot.installationRef || !exact(value, ['version', 'revision', 'installationRef', 'bindings']) ||
+      value.version !== 1 || !positive(value.revision) || value.installationRef !== marker ||
+      !Array.isArray(value.bindings) || value.bindings.length > 1024 || !value.bindings.every(validGitHubBinding) ||
+      new Set(value.bindings.map(item => item.workspaceRef + ':' + item.repositoryRef)).size !== value.bindings.length ||
+      new Set(value.bindings.map(item => item.repositoryRoot)).size !== value.bindings.length) fail();
+    return value as GitHubBindings;
+  }
+  // Binding metadata is selection, never authority. Every use independently
+  // verifies current canonical paths, protected account and provider identity.
+  async gitHubBindings() { return this.#locked(() => this.#readGitHubBindings()); }
+  async setGitHubBinding(input: GitHubRepositoryBinding, expectedRevision: number, guard?: () => void) {
+    if (!validGitHubBinding(input) || !positive(expectedRevision)) fail('REQUEST_INVALID');
+    const request = structuredClone(input);
+    return this.#locked(async () => {
+      const state = await this.#readGitHubBindings();
+      if (state.revision !== expectedRevision) fail('REQUEST_CONFLICT');
+      const snapshot = await this.#read();
+      if (!snapshot.accounts.some(row => row.accountRef === request.accountRef && row.kind === 'github' && row.status === 'active')) fail('ACCOUNT_UNAVAILABLE');
+      state.bindings = state.bindings.filter(item => item.repositoryRoot !== request.repositoryRoot &&
+        (item.workspaceRef !== request.workspaceRef || item.repositoryRef !== request.repositoryRef));
+      if (state.bindings.length >= 1024) fail('REGISTRY_LIMIT');
+      state.bindings.push(request); state.revision = nextRevision(state.revision);
+      await this.#writeGitHubBindings(state, guard); return structuredClone(state);
+    });
+  }
   close() {
     if (!this.#closePromise) {
       this.#closing = true;
@@ -301,6 +388,15 @@ class PrivateRegistry {
     }
     return this.#closePromise;
   }
+}
+
+function validGitHubBinding(value: unknown): value is GitHubRepositoryBinding {
+  const path = (item: unknown) => typeof item === 'string' && isAbsolute(item) && item.length <= 4096 && !/[\p{Cc}]/u.test(item);
+  const id = (item: unknown) => typeof item === 'string' && /^[1-9][0-9]{0,19}$/.test(item);
+  return exact(value, ['workspaceRef', 'repositoryRef', 'workspaceRoot', 'repositoryRoot', 'commonDirectory', 'remoteName',
+    'accountRef', 'host', 'ownerId', 'repositoryId']) && reference(value.workspaceRef) && reference(value.repositoryRef) &&
+    path(value.workspaceRoot) && path(value.repositoryRoot) && path(value.commonDirectory) && reference(value.remoteName) &&
+    reference(value.accountRef) && value.host === 'github.com' && id(value.ownerId) && id(value.repositoryId);
 }
 
 export async function openPrivateAccountRegistry(options: RegistryOptions) {

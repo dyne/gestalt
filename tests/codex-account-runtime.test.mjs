@@ -574,10 +574,11 @@ test('real bwrap namespace denies sibling and broker markers while allowing its 
   const code = 'const fs=require("node:fs");if(fs.readFileSync("/home/account/marker","utf8")!=="SYNTHETIC_OWN")throw Error("own read failed");for(const p of process.argv.slice(1)){try{fs.readFileSync(p);throw Error("private marker readable")}catch(e){if(!["ENOENT","EACCES","EPERM"].includes(e.code))throw e}}try{fs.writeFileSync("/home/account/config.toml","bad");throw Error("config writable")}catch(e){if(!["EROFS","EACCES","EPERM"].includes(e.code))throw e}fs.writeFileSync("/workspace/allowed","ok");console.log("own-read-ok sibling-denied broker-denied config-write-denied workspace-write-ok")';
   const argv = ['--unshare-user', '--unshare-pid', '--die-with-parent', '--clearenv',
     '--ro-bind', '/usr', '/usr', '--symlink', 'usr/lib', '/lib', '--symlink', 'usr/lib64', '/lib64',
+    '--ro-bind', process.execPath, '/node',
     '--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp', '--dir', '/home', '--dir', '/home/account',
     '--ro-bind', own, '/home/account', '--bind', f.workspace, '/workspace', '--chdir', '/workspace',
     '--setenv', 'PATH', '/usr/bin:/bin', '--setenv', 'HOME', '/home/account', '--',
-    process.execPath, '-e', code, join(sibling, 'marker'), join(broker, 'marker')];
+    '/node', '-e', code, join(sibling, 'marker'), join(broker, 'marker')];
   let result;
   try { result = await promisify(execFile)('bwrap', argv, { timeout: 10000 }); }
   catch (error) {

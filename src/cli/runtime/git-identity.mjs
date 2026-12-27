@@ -30,7 +30,7 @@ async function applyGitIdentity(environment) {
     Object.assign(environment, { GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email,
       GIT_COMMITTER_NAME: name, GIT_COMMITTER_EMAIL: email, GIT_CONFIG_COUNT: String(index) });
   } catch {
-    throw Error('Invalid Gestalt Git settings. Check Configuration → Git commits.');
+    throw Error('Invalid Gestalt Git settings. Check Configuration → Git and GPG → Git commits.');
   } finally { await file.close(); }
 }
 // END SHARED git-identity

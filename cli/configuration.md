@@ -1,5 +1,10 @@
 # CLI configuration
 
+For separate Codex billing, GitHub access and commit signing, read
+[Accounts, repository access and signing](./accounts.md). Stock managed account
+mode remains disabled pending native vault and isolation proof. Alternate
+profile directories below do not establish that protection.
+
 The manager has conservative defaults and uses environment variables for
 repeatable overrides.
 
@@ -193,7 +198,17 @@ gestalt path --json
 gestalt doctor
 ```
 
-Version output and resolved paths identify installed artifacts, rather than a
+Check the exit status before parsing output. A local install before Agents setup,
+or a global install with scripts skipped, can report its version while
+`path --json` exits nonzero without JSON because context-mode has not been
+installed. Global npm installs with lifecycle scripts allowed automatically
+set up Agents. Complete that setup only if it was skipped or failed.
+Doctor can also fail for missing components
+or Codex configuration. Complete the [normal setup](../start/install.md#install-with-npm)
+in the intended profile and repeat the checks. See the
+[disposable package check](./accounts.md#disposable-package-check-and-synthetic-walkthrough).
+
+Successful version/path output identifies installed artifacts, rather than a
 sibling source checkout. Doctor inspects installed package declarations; it does
 not prove runtime model enforcement or production behavior. Source tests and
 documentation builds validate their own candidate only. To establish installed

@@ -1,5 +1,20 @@
 # Using Gestalt Mobile
 
+## Configuration and accounts
+
+Configuration has six sections: General, Codex accounts, GitHub accounts,
+Git and GPG, Agents and models, and Advanced. Use Left/Right, Home and End to
+select a tab, then Tab into its panel. Account-management controls require a
+compatible private host. Stock managed mode remains disabled pending native
+vault and isolation proof. A successful legacy login does not enable it.
+
+The [operator guide](../cli/accounts.md) covers every tab, trusted credential
+entry, token presets, expiration, replacement, local removal and recovery.
+Codex billing, GitHub actor/owner, Git author/committer and OpenPGP signer are
+independent. Default changes affect new creation. Existing managed sessions,
+resume, forks and children keep their account pin. A limit never authorizes
+automatic account rotation or history transfer.
+
 ## Choose a workspace
 
 The Sessions tab presents a recursive filesystem tree rooted at `--cwd`.
@@ -148,8 +163,8 @@ divergence, dirty counts, recent commits, and allowed repository actions.
 
 ## Scratchpad
 
-Scratchpad is a browser-local note surface reached from configuration. Notes
-persist without becoming prompts or modifying the repository.
+Open Scratchpad through its separate action in the header menu. These
+browser-local notes persist without becoming prompts or modifying the repository.
 
 <MobileScreenshot
   src="16-scratchpad.png"

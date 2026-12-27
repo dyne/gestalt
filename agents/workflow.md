@@ -75,6 +75,27 @@ them is deferred. User configuration and unmanaged profiles remain intact, and
 ordinary launches preserve all installed profiles. See
 [setup ownership](../reference/supervision-capabilities.md#setup-ownership-and-provenance).
 
+## Account and remote-operation boundaries
+
+Managed children inherit the root's pinned Codex principal and workspace.
+Takeover or a model-policy change cannot select another account. Usage/reset
+state stays principal-scoped. The stock host has no admitted native managed
+account backend. Follow the [account operator guide](../cli/accounts.md) for
+conditional host controls, legacy behavior and a disposable synthetic walkthrough.
+
+For GitHub work, use the connected GitHub app first. An app's verified host,
+actor, owner, repository and operation authority must match the selected managed
+scope. Missing matching authority is unavailable. Use host-brokered `gh` only
+where supported and authorized. Never export a PAT, invoke a global `gh` login
+as managed fallback or move secrets through prompts/tools. Git HTTPS transfer
+uses the scoped host path. Unmanaged SSH retains its own authentication.
+
+Commit attribution and OpenPGP signing remain independent of the GitHub actor.
+Keep required signing on failure. Report uncertain remote writes with their
+original bounded receipt/code and reconcile read-only. Never replay with a new
+request, token, repository mapping or account. An executor cannot enroll or
+remove credentials. Trusted operator controls own that lifecycle.
+
 ## When a native plan is enough
 
 Use a lightweight native plan for short, low-risk work that does not need

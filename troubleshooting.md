@@ -17,6 +17,62 @@ component versions or status. The first line is the manager version.
 On supported Unix Mobile installations, restart Mobile after updating
 components so it discovers the new capabilities.
 
+Global npm installs with lifecycle scripts allowed automatically set up Agents
+and context-mode. Local project installs need `npx gestalt agents install`.
+Global installs with `--ignore-scripts` need `gestalt agents install`, which also
+retries failed global setup after prerequisites are repaired. Do not repeat a
+successful setup. None of these steps establishes a Codex login. Before Agents
+setup, `gestalt version` may succeed while `gestalt path --json` exits
+nonzero with no JSON because context-mode is missing. `gestalt doctor` may also
+fail for missing components or Codex configuration. Check exit status before
+parsing output. Follow the [normal setup](start/install.md#install-with-npm) in
+the intended profile and rerun. Do not erase account state or configured fences
+to silence these failures.
+
+## Account management and recovery
+
+Start with the [account operator guide](cli/accounts.md) and check which
+identity failed: relay passkey, billed Codex principal, GitHub actor/resource
+owner, Git author/committer or OpenPGP signer. None authorizes the others.
+Stock managed mode remains disabled on all platforms. No native vault setup or
+managed enrollment command is available in this candidate.
+
+The [compatibility guide](cli/account-compatibility.md) covers mixed-version
+rollback, protected branch/organization checks and the known loss of specific
+OIDC/target diagnostics behind `MAPPING_INVALID`. Preserve unknown write
+outcomes rather than retrying to diagnose them.
+
+| Symptom | Safe next action |
+| --- | --- |
+| `MANAGED_UNSUPPORTED` or `ISOLATION_UNPROVEN` | Keep managed use disabled. Check the actual installed capabilities. A profile directory, keychain installation or successful legacy login cannot supply the missing native protection. |
+| `DOWNGRADE_DENIED` or configured managed state with an older consumer | Stop affected consumers. Restore a compatible matched installation through the private backup procedure. Keep the configured fence. Never erase it to force legacy launch. |
+| Stale/unavailable account list, status or allowance | Refresh on the same host. Treat missing values as unknown. Do not infer unlimited usage or switch accounts. |
+| Failed sign-in or changed verified principal | Preserve the old binding. Retry explicit sign-in for the intended principal only after the original outcome is known. Cancellation cannot undo committed activation. |
+| Expired GitHub credential or 401 | Replace through the trusted prompt on the selected connection. No ambient-token or other-account retry. |
+| 403 or masked 404 | Check actor rights, selected owner/repositories, organization approval and policy. A 403 does not prove pending approval. A 404 cannot distinguish missing from hidden access. |
+| Mapping invalid or remote/owner changed | Compare the trusted inventory and numeric IDs. Explicitly rebind only after verification. An invalid existing binding cannot fall back to a default. |
+| Vault locked or temporarily unavailable | Deny use and restore access through the trusted host. Do not delete protected state or describe a failed read as proven credential loss. |
+| Verified credential-slot loss | Reauthenticate the same principal through the trusted host. Missing protected authority needs installation recovery, with old-reference fences retained. Metadata backups cannot restore authority. Native recovery remains an open gate. |
+| Unknown replacement, revocation, push or other write outcome | Retain the original receipt and target fence. Use protected read-only reconciliation. Never retry the mutation with another request ID, token or account. |
+| Commit signing failure | Check Git and GPG → Git commits, the full public fingerprint and GnuPG key access. Keep signing required. Remote credentials cannot repair a missing signing key. |
+
+Local removal invalidates managed access and can stop sessions. It does not
+revoke a PAT at GitHub. Revoke it separately in GitHub token settings. Host
+logout retains a signed-out record. Permanent local forgetting tombstones the
+reference. Do not restore metadata to revive it.
+
+For migration or rollback, stop every old relay and database consumer before
+restoring a private backup. Running old processes can retain cached sessions.
+Preserve legacy authentication and settings, and leave managed histories for a
+compatible host/relay. Never copy logins, transplant threads or relabel managed
+rows as legacy. Source rehearsal success cannot establish installed adoption.
+
+Support evidence should contain versions, platform, bounded error code, UTC
+time, operation kind and sanitized outcome. Exclude credentials, auth files,
+provider responses, login links/codes, private keys, PAT entry screenshots,
+request bodies, transcripts and whole-home/database exports. Use public labels
+only where disclosure is appropriate. Keep uncertain results explicit.
+
 ## `gestalt: command not found`
 
 On Windows, check npm's global prefix with `npm prefix -g` and check command
@@ -105,7 +161,7 @@ without HTTPS. Do not change the RP-ID hostname after devices are enrolled.
 ## An update fails or retains state
 
 Check the first reported stage that failed. In an npm install, update or restore
-the command through npm. See [npm upgrade and rollback](start/install.md#upgrade-or-roll-back-an-npm-installation).
+the command through npm. See [npm upgrade and rollback](start/install.md#upgrade-or-roll-back-a-global-npm-installation).
 In a standalone Unix update, an invalid replacement leaves the existing
 executable available. Completed component steps may persist after a later failure.
 

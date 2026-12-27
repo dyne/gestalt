@@ -337,6 +337,10 @@ test('fork source revocation during preparation prevents destination dispatch', 
 });
 
 async function installEngine(f) {
+  f.host.authorizeProtocol = async (_binding, direction, method, params) => {
+    if (direction !== 'client-request' || method !== 'turn/start' || !params ||
+        Object.keys(params).some(k => !['threadId','input','model'].includes(k))) throw Error('synthetic policy denied');
+  };
   const engine = join(f.dir, 'trusted-engine.mjs');
   await writeFile(engine, await readFile(join(root, 'tests/fixtures/account-management/codex-runtime-engine.mjs')), { mode: 0o755 });
   f.nativeExecutable = engine;

@@ -19,6 +19,7 @@ export type TargetArchitecture = 'x64' | 'arm64';
 export type Environment = Readonly<Record<string, string | undefined>>;
 export type Bytes = Uint8Array;
 
+export type CodexProtocolDirection = 'client-request' | 'server-request' | 'client-response' | 'notification' | 'result';
 /** Trusted host verifies native output association, including newly created/forked IDs. */
 export type CodexThreadOutput = Readonly<{
   kind: 'result' | 'notification'; method: string; threadId: string;
@@ -35,6 +36,7 @@ export interface CommandInvocation {
     nativeExecutable: string;
     validateRequest(method: string, params: unknown): Promise<void>;
     validateResult(): Promise<void>;
+    authorizeProtocol?(direction: CodexProtocolDirection, method: string, value: unknown, request?: unknown): Promise<void>;
     validateOutput(output: CodexThreadOutput): Promise<void>;
     retainUnknown?(): void;
   };

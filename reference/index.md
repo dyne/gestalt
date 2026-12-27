@@ -6,6 +6,8 @@ and maintainer detail alongside the curated journey.
 
 ## Manager design contracts
 
+- [Account compatibility and recovery](../cli/account-compatibility.md) connects
+  operator examples to the accepted source matrix and its native/live limits.
 - [Account management trust and storage](../docs/account-management-trust.md)
   describes the required boundaries and disabled managed modes. It does not
   establish native support or enable account management.

@@ -58,7 +58,9 @@ export default defineConfig({
         text: 'Gestalt CLI',
         items: [
           { text: 'Command reference', link: '/cli/' },
-          { text: 'Configuration', link: '/cli/configuration' }
+          { text: 'Configuration', link: '/cli/configuration' },
+          { text: 'Accounts and signing', link: '/cli/accounts' },
+          { text: 'Account compatibility', link: '/cli/account-compatibility' }
         ]
       },
       {

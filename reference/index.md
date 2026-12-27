@@ -4,6 +4,14 @@ This site is the onboarding and operational documentation point for both
 projects. The following copied source documents preserve deeper implementation
 and maintainer detail alongside the curated journey.
 
+## Manager design contracts
+
+- [Account management trust and storage](../docs/account-management-trust.md)
+  describes the required boundaries and disabled managed modes. It does not
+  establish native support or enable account management.
+- [Private account-host protocol v1](../docs/account-binding-v1.md) defines
+  negotiation, pinned bindings and mixed-version rejection requirements.
+
 ## Gestalt Agents snapshots
 
 - [Project README](./upstream/gestalt-agents-readme.md)

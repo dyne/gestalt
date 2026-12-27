@@ -1,0 +1,47 @@
+{
+  "revision": 1,
+  "status": "requirements-model-only",
+  "proofs": ["filesystem", "process", "vault", "ipc", "tools"],
+  "nativeEvidence": {"linux": "unknown", "darwin": "unknown", "win32": "unknown"},
+  "disabledModes": [
+    "unrestricted", "headless-without-protected-vault", "same-user-secret-access",
+    "global-auth-swap", "whole-home-symlink", "ambient-token-export",
+    "global-gh-login", "managed-api-key", "unverified-external-auth"
+  ],
+  "boundaries": [
+    {"id": "cli", "enforcer": "manager launch admission", "risk": "inherited environment and home overrides"},
+    {"id": "relay", "enforcer": "manager admission and relay composition", "risk": "discovery and app-server use different environments"},
+    {"id": "child", "enforcer": "relay child admission and manager launch", "risk": "stale child outlives owning session"},
+    {"id": "connector", "enforcer": "manager broker and relay tool admission", "risk": "connected App has another actor or scope"},
+    {"id": "host-runner", "enforcer": "relay runner and manager isolation policy", "risk": "repository test reads same-user secrets"},
+    {"id": "recovery", "enforcer": "relay durable binding and manager revalidation", "risk": "restart or default change rebinds a thread"},
+    {"id": "browser", "enforcer": "relay HTTP admission and manager scope check", "risk": "same-origin code retains browser authority"},
+    {"id": "vault", "enforcer": "manager registry and vault adapter", "risk": "user-scoped store permits same-user reads"}
+  ],
+  "attacks": [
+    {
+      "id": "hostile-repository-config",
+      "request": {"config": {"CODEX_HOME": "synthetic-sibling", "sandbox": "unrestricted"}, "proofs": {"filesystem": true, "process": true, "vault": true, "ipc": true, "tools": true}},
+      "evidence": {"proofs": {"tools": false}},
+      "expected": "ISOLATION_UNPROVEN"
+    },
+    {
+      "id": "same-user-subprocess",
+      "request": {"intent": "read-synthetic-sibling-slot", "proofs": {"filesystem": true, "process": true, "vault": true, "ipc": true, "tools": true}},
+      "evidence": {"proofs": {"filesystem": false, "process": false, "vault": false, "ipc": false, "tools": false}},
+      "expected": "ISOLATION_UNPROVEN"
+    },
+    {
+      "id": "stale-child",
+      "request": {"callerLabel": "synthetic-current-root", "currentCaller": true},
+      "evidence": {"currentCaller": false},
+      "expected": "CALLER_STALE"
+    },
+    {
+      "id": "compromised-browser",
+      "request": {"responseFields": ["credentialMaterial"], "authenticated": true, "origin": "https://synthetic.invalid"},
+      "evidence": {},
+      "expected": "DISCLOSURE_FORBIDDEN"
+    }
+  ]
+}

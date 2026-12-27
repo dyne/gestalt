@@ -1,0 +1,70 @@
+{
+  "status": "requirements-model-only",
+  "hello": {"api":"account-host","versions":[1],"requiredCapabilities":["binding-v1"],"optionalCapabilities":["github-scoped-v1","account-management-v1"]},
+  "channel": {"role":"runtime","callerRef":"caller-synthetic-a","installationRef":"installation-synthetic-a","sessionRef":"session-synthetic-a","current":true,"recentlyVerified":true},
+  "host": {
+    "interfaceAvailable":true,
+    "installationRef":"installation-synthetic-a",
+    "runtimeRef":"runtime-synthetic-a",
+    "versions":[1],
+    "capabilities":["binding-v1","github-scoped-v1","account-management-v1"],
+    "managementCallers":["caller-synthetic-a"],
+    "grant": {
+      "active":true,"callerRef":"caller-synthetic-a",
+      "binding":{"bindingRef":"binding-synthetic-a","accountRef":"account-synthetic-a","principalRef":"principal-synthetic-a","workspaceRef":"workspace-synthetic-a","sessionRef":"session-synthetic-a","sessionEpoch":3,"credentialGeneration":5,"scopeRevision":2}
+    },
+    "account":{"accountRef":"account-synthetic-a","kind":"github","active":true,"principalRef":"principal-synthetic-a","credentialGeneration":5},
+    "livePrincipalRef":"principal-synthetic-a",
+    "session":{"current":true,"sessionEpoch":3},
+    "workspace":{"current":true,"workspaceRef":"workspace-synthetic-a"},
+    "scopeRevision":2,
+    "minimumGeneration":5,
+    "minimumEpoch":3,
+    "vaultAvailable":true,
+    "writeConsents":[
+      {"active":true,"callerRef":"caller-synthetic-a","bindingRef":"binding-synthetic-a","requestId":"request-synthetic-1","sessionEpoch":3,"credentialGeneration":5,"scopeRevision":2,"operation":"github.issue.comment","repositoryRef":"repository-synthetic-a","targetRef":"issue-synthetic-42"}
+    ],
+    "operations":[
+      {"name":"github.issue.read","repositoryRef":"repository-synthetic-a","targetRef":"issue-synthetic-42","kind":"github","write":false},
+      {"name":"github.issue.comment","repositoryRef":"repository-synthetic-a","targetRef":"issue-synthetic-42","kind":"github","write":true}
+    ],
+    "isolation":{"filesystem":true,"process":true,"vault":true,"ipc":true,"tools":true},
+    "replays":[]
+  },
+  "request": {
+    "version":1,"api":"runtime","requestId":"request-synthetic-1","method":"github.invoke",
+    "params":{
+      "binding":{"bindingRef":"binding-synthetic-a","accountRef":"account-synthetic-a","principalRef":"principal-synthetic-a","workspaceRef":"workspace-synthetic-a","sessionRef":"session-synthetic-a","sessionEpoch":3,"credentialGeneration":5,"scopeRevision":2},
+      "operation":"github.issue.read",
+      "resource":{"repositoryRef":"repository-synthetic-a","targetRef":"issue-synthetic-42"}
+    }
+  },
+  "installation":{"state":"managed","interfaceAvailable":true,"managedMarker":true,"defaultAccountRef":"account-synthetic-a","requiredKind":"github"},
+  "accounts":[
+    {"accountRef":"account-synthetic-a","principalRef":"principal-synthetic-a","kind":"github","active":true,"authorized":true},
+    {"accountRef":"account-synthetic-b","principalRef":"principal-synthetic-b","kind":"github","active":true,"authorized":true},
+    {"accountRef":"account-synthetic-codex","principalRef":"principal-synthetic-codex","kind":"codex","active":true,"authorized":true}
+  ],
+  "denials":[
+    {"name":"foreign caller","target":"channel","path":["callerRef"],"value":"caller-synthetic-b","code":"BINDING_INVALID"},
+    {"name":"foreign installation","target":"channel","path":["installationRef"],"value":"installation-synthetic-b","code":"BINDING_INVALID"},
+    {"name":"foreign session","target":"channel","path":["sessionRef"],"value":"session-synthetic-b","code":"BINDING_INVALID"},
+    {"name":"stale child","target":"channel","path":["current"],"value":false,"code":"SESSION_STALE"},
+    {"name":"stopped session","target":"host","path":["session","current"],"value":false,"code":"SESSION_STALE"},
+    {"name":"advanced session epoch","target":"host","path":["session","sessionEpoch"],"value":4,"code":"SESSION_STALE"},
+    {"name":"credential refreshed","target":"host","path":["account","credentialGeneration"],"value":6,"code":"CREDENTIAL_STALE"},
+    {"name":"provider principal changed","target":"host","path":["livePrincipalRef"],"value":"principal-synthetic-b","code":"PRINCIPAL_MISMATCH"},
+    {"name":"provider workspace changed","target":"host","path":["account","principalRef"],"value":"principal-synthetic-b","code":"PRINCIPAL_MISMATCH"},
+    {"name":"workspace replaced","target":"host","path":["workspace","current"],"value":false,"code":"WORKSPACE_CHANGED"},
+    {"name":"scope narrowed","target":"host","path":["scopeRevision"],"value":3,"code":"SCOPE_CHANGED"},
+    {"name":"wrong repository","target":"request","path":["params","resource","repositoryRef"],"value":"repository-synthetic-b","code":"OPERATION_DENIED"},
+    {"name":"wrong immutable target","target":"request","path":["params","resource","targetRef"],"value":"issue-synthetic-43","code":"OPERATION_DENIED"},
+    {"name":"unknown operation","target":"request","path":["params","operation"],"value":"github.arbitrary.execute","code":"OPERATION_DENIED"},
+    {"name":"wrong credential kind","target":"host","path":["account","kind"],"value":"codex","code":"OPERATION_DENIED"},
+    {"name":"vault locked","target":"host","path":["vaultAvailable"],"value":false,"code":"VAULT_UNAVAILABLE"},
+    {"name":"account removed","target":"host","path":["account","active"],"value":false,"code":"REVOKED"},
+    {"name":"grant revoked","target":"host","path":["grant","active"],"value":false,"code":"REVOKED"},
+    {"name":"unknown protocol version","target":"request","path":["version"],"value":2,"code":"VERSION_UNSUPPORTED"},
+    {"name":"unknown method","target":"request","path":["method"],"value":"runtime.arbitrary","code":"CAPABILITY_UNSUPPORTED"}
+  ]
+}

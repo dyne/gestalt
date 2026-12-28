@@ -30,7 +30,11 @@ async function assertStopped(pid) {
     // exits; it no longer runs or retains a resident Node runtime.
     try {
       if (/^\d+ \(.+\) Z /.test(await readFile(`/proc/${pid}/stat`, 'utf8'))) return;
-    } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    } catch (error) {
+      // The process can be reaped after procfs opens the file and before it reads.
+      if (error.code === 'ESRCH') return;
+      if (error.code !== 'ENOENT') throw error;
+    }
     assert.ok(Date.now() < until, `owned native process ${pid} survived wrapper shutdown`);
     await new Promise(resolve => setTimeout(resolve, 20));
   }

@@ -101,7 +101,8 @@ jobs:
             Add-LocalGroupMember -Group $users -Member $user
             New-Item -ItemType Directory -Path $work | Out-Null
             $source = Join-Path $work 'source'
-            & robocopy $env:GITHUB_WORKSPACE $source /E /XD .git dist native-evidence /NFL /NDL /NJH /NJS /NP
+            # Keep installed dependency dist directories, including yaml's entry point.
+            & robocopy $env:GITHUB_WORKSPACE $source /E /XD .git (Join-Path $env:GITHUB_WORKSPACE 'dist') native-evidence /NFL /NDL /NJH /NJS /NP
             if ($LASTEXITCODE -gt 7) { throw 'Native candidate copy failed' }
             & icacls $work /grant ('*' + $user.SID.Value + ':(OI)(CI)F') /T /Q | Out-Null
             if ($LASTEXITCODE -ne 0) { throw 'Native fixture access setup failed' }

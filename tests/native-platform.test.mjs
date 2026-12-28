@@ -17,6 +17,9 @@ import { NativePrivateStorage } from '../src/cli/platform/storage.ts';
 import { NativeLocalIpc, localEndpoint } from '../src/cli/platform/ipc.ts';
 import { windowsSystem } from '../src/cli/platform/windows-system.ts';
 import { assertStableParents } from '../src/cli/platform/namespace.ts';
+import { SetupContext, setupPaths } from '../src/cli/setup/context.ts';
+import { FileSkillProfiles } from '../src/cli/skill-profiles/store.ts';
+import { parseProfileYaml } from '../src/cli/skill-profiles/yaml.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const windows = process.platform === 'win32';
@@ -419,6 +422,47 @@ test('Windows ACL validation rejects another principal while preserving an exist
   await assert.rejects(NativePrivateStorage.open(exposed), /ACL permits another principal/);
   assert.equal(await readFile(path.join(exposed, 'unmanaged'), 'utf8'), 'retain');
   await assert.rejects(windowsSystem({ operation: 'assert-private', path: exposed }), /ACL permits another principal/);
+});
+
+test('Windows saves workspace skill selections under a Gestalt home with a read-only grant', { skip: !windows, timeout: 120000 }, async t => {
+  const { managed: userHome } = await fixture(t);
+  const workspace = path.join(userHome, 'workspace');
+  await mkdir(workspace);
+  const environment = { USERPROFILE: userHome };
+  const paths = await setupPaths(environment);
+  const context = new SetupContext({ argv: [], cwd: workspace, environment }, {
+    stdin: (async function* () {})(), stdout: async () => {}, stderr: async () => {},
+  }, paths, '1');
+  await context.storage(paths.gestaltHome);
+  const grantHomeAccess = rights => {
+    const grant = spawnSync(path.join(process.env.SystemRoot, 'System32/icacls.exe'),
+      [paths.gestaltHome, '/grant:r', `*S-1-1-0:(OI)(CI)${rights}`, '/Q'], { encoding: 'utf8', shell: false, timeout: 30000 });
+    assert.ifError(grant.error);
+    assert.equal(grant.status, 0, grant.stderr || grant.stdout);
+  };
+  grantHomeAccess('RX');
+  await assert.rejects(context.storage(paths.gestaltHome), /ACL permits another principal/);
+
+  const store = new FileSkillProfiles(context);
+  const profile = { name: 'team', skills: [
+    { name: 'Atlas', path: path.join(workspace, '.agents', 'skills', 'atlas', 'SKILL.md'), enabled: true },
+  ] };
+  const file = path.join(paths.gestaltHome, 'skill-profiles', 'team.yml');
+  await store.save(profile);
+  assert.deepEqual(parseProfileYaml(await readFile(file, 'utf8')), profile);
+  assert.deepEqual(await store.list(), { profiles: [profile], warnings: [] });
+  assert.equal(await store.defaults(workspace), undefined);
+  await assert.rejects(context.storage(paths.gestaltHome), /ACL permits another principal/);
+
+  grantHomeAccess('M');
+  const updated = { ...profile, skills: [{ ...profile.skills[0], enabled: false }] };
+  await assert.rejects(store.save(updated), /Untrusted namespace parent/);
+  assert.deepEqual(parseProfileYaml(await readFile(file, 'utf8')), profile);
+  grantHomeAccess('RX');
+  await store.save(updated);
+  assert.deepEqual(parseProfileYaml(await readFile(file, 'utf8')), updated);
+  assert.equal(await store.delete(profile.name), true);
+  await assert.rejects(lstat(file), { code: 'ENOENT' });
 });
 
 test('Windows named-pipe client checks the same handle ACL and complete server identity before binary protocol', { skip: !windows, timeout: 120000 }, async t => {

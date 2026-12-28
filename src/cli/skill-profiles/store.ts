@@ -82,8 +82,9 @@ export class FileSkillProfiles {
     const previous = await optionalStat(file);
     if (previous && (!previous.isFile() || previous.nlink !== 1)) throw new Error('Refusing to overwrite a linked or special profile file.');
     if (process.platform === 'win32') {
-      const storage = await this.context.storage(this.context.paths.gestaltHome);
-      await storage.createDirectory(this.root);
+      // The profile directory is private. The Gestalt home only needs to be
+      // a stable namespace parent, so read-only grants there are compatible.
+      const storage = await this.context.storage(this.root);
       await storage.replaceFile(file, bytes);
       return;
     }
@@ -102,7 +103,7 @@ export class FileSkillProfiles {
     if (!current) return false;
     if (!current.isFile() || current.nlink !== 1) throw new Error('Refusing to delete a linked or special profile file.');
     if (process.platform === 'win32') {
-      const storage = await this.context.storage(this.context.paths.gestaltHome);
+      const storage = await this.context.storage(this.root);
       await storage.assertPrivate(file, 'file');
     }
     await rm(file);

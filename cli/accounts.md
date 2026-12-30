@@ -1,11 +1,46 @@
 # Accounts, repository access and signing
 
-This guide describes the account-management source candidate verified on
-27 December 2026. **Stock managed mode remains disabled on every platform.**
-The manager has no admitted native credential/vault and process-isolation
-backend. Mobile can show account controls, but a visible control, passing source
-test or successful legacy login cannot enable managed use. Existing unconfigured
-legacy ChatGPT, API-key, `gh` and SSH flows retain their own authentication.
+## Use multiple Codex logins on one host
+
+On Linux or macOS, use the same OS user and home settings that start Mobile.
+The CLI and Mobile must both include local login support. Your original Codex
+login appears as **default**. Existing sessions keep using their original
+home. You can skip migration and keep your usual Mobile launch command.
+
+1. Check the original sign-in with `npx gestalt cli --account list`. If
+   **default** is signed out, run `npx gestalt cli -- login --device-auth`.
+2. To add a second login, run the following command on the host. Pick a
+   unique name such as `work` for each login. Use up to 48 lowercase letters,
+   digits, underscores or hyphens, starting with a letter. Gestalt reserves
+   `list` and `default`.
+
+   ```sh
+   npx gestalt cli --account work login --device-auth
+   ```
+
+3. Open the link printed in your terminal, sign in with the intended ChatGPT
+   account and enter the code. For a local browser, omit `--device-auth`.
+   Check for **work active** with `npx gestalt cli --account list`.
+4. In Mobile, open **Sessions → New session → Refresh account choices**.
+   Choose **work**, select your workspace and click **Create session**.
+   **Configuration → Codex accounts** shows login status and the setup command.
+   A running relay picks up new logins on refresh. Restart it once after
+   upgrading the software.
+5. In a terminal, run `npx gestalt cli --account work`. Use the same name
+   for subsequent commands such as `npx gestalt cli --account work -- resume`.
+   Plain `npx gestalt cli` uses **default**.
+
+Stop sessions using a login before running `npx gestalt cli --account work logout`.
+Use the original name when signing the same account back in. Use a fresh name
+for a different person or subscription. Gestalt pins the local profile, so
+replacing its credentials changes which account can use that profile's history.
+
+Named logins use owner-only directories under `~/.codex-gestalt.accounts/`
+(or `$CODEX_HOME.accounts/`). Each starts with a snapshot of the original
+configuration and shares installed tools and skills. Codex stores its own
+login and history per home. Use this for one trusted operator. Processes
+running as that OS user may access other profiles. The separate managed
+vault and process-isolation feature described below remains disabled.
 
 Use the [compatibility and recovery table](./account-compatibility.md) for mixed
 versions, rollback, broker limits, protected branch diagnostics and the evidence
@@ -68,10 +103,8 @@ homes or export tokens to make managed selection work.
 | macOS | Keep stock managed mode disabled. Native vault, process isolation, migration and signing verification remain open. |
 | Windows | Keep stock managed mode disabled. Native vault, process isolation, migration and signing verification remain open. Mobile availability is separately platform-dependent. |
 
-There is no supported public account-enrollment CLI or native vault installation
-command in this candidate. `--account ACCOUNT_REF` is a runtime selector for a
-trusted host, not an enrollment command. Stock launchers reject it with
-`MANAGED_UNSUPPORTED`. Installing an OS keychain or making a directory private
+Managed vault enrollment requires a trusted host. The local login commands
+above operate on Codex profiles. Installing an OS keychain or making a directory private
 does not supply the missing native adapter. A future admitted host must prove
 filesystem, process, vault, IPC and tool restrictions, durable protected authority
 and downgrade fences before enrollment. See the

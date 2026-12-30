@@ -31,6 +31,12 @@ to silence these failures.
 
 ## Account management and recovery
 
+For **Legacy host-managed sign-in**, check that both the manager and Mobile
+include [local Codex logins](cli/accounts.md#use-multiple-codex-logins-on-one-host).
+Run `npx gestalt cli --account list` from the directory where you start Mobile.
+An older manager may report `MANAGED_UNSUPPORTED`. After upgrading both
+components restart Mobile and refresh the account choices.
+
 Start with the [account operator guide](cli/accounts.md) and check which
 identity failed: relay passkey, billed Codex principal, GitHub actor/resource
 owner, Git author/committer or OpenPGP signer. None authorizes the others.

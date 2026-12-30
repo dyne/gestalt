@@ -22,6 +22,8 @@ running Gestalt on Windows.
 | `gestalt codex version\|doctor\|update` | Inspect or update the Codex installation Gestalt selects |
 | `gestalt update-restart` | From a supported Unix Mobile session, update and gracefully restart Mobile |
 | `gestalt cli [args…]` | Launch Codex with the isolated Gestalt home |
+| `gestalt cli --account list` | List local Codex logins and their status on Unix |
+| `gestalt cli --account NAME [args…]` | Use a [named login](./accounts.md#use-multiple-codex-logins-on-one-host) or add one with `login --device-auth` |
 | `gestalt source-excludes` | Print the shared source-discovery exclusions as a JSON array of directory suffixes |
 | `gestalt serena install` | Prepare the optional managed Serena release |
 | `gestalt serena update [VERSION] [--prune-offline]` | Update Serena and optionally remove inactive releases after shutdown |

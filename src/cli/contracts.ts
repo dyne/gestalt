@@ -5,7 +5,7 @@ export const commandNames = [
   'doctor', 'version', 'codex', 'help', 'source-excludes',
 ] as const;
 export const internalCommandNames = [
-  '__updated-manager', '__update-restart-worker', '__codex-app-server',
+  '__updated-manager', '__update-restart-worker', '__codex-app-server', '__local-login',
   '__cli-owned', '__scratch-hook',
 ] as const;
 export const commandAliases = { '--help': 'help', '-h': 'help', '--version': 'version', '-V': 'version' } as const;

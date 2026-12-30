@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import type { Writable } from 'node:stream';
+import { execFileSync } from 'node:child_process';
 import { realpathSync, statSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runCli } from './dispatch.ts';
@@ -65,6 +66,33 @@ export async function main(): Promise<number> {
   }
   const environment = { ...process.env };
   delete environment.GESTALT_LAUNCH_SKILL_RULES;
+  const unixLauncher = fileURLToPath(new URL('./legacy/gestalt', import.meta.url));
+  // Select before skill discovery, which itself calls Codex. Both Unix
+  // distributions use the same local profile resolver and downgrade fence.
+  if (subcommand === 'cli' && process.platform !== 'win32' &&
+      (argv[1] === '--account' || argv[1]?.startsWith('--account='))) {
+    const separate = argv[1] === '--account';
+    const name = separate ? argv[2] : argv[1]!.slice('--account='.length);
+    if (!name) throw new Error('usage: gestalt cli --account NAME|list');
+    const rest = argv.slice(separate ? 3 : 2);
+    const paths = await setupPaths(environment);
+    await assertLegacyCodexInstallation(environment, rest, paths.gestaltHome);
+    if (name === 'list') {
+      process.execve!(unixLauncher, [unixLauncher, 'cli', ...argv.slice(1)], process.env);
+      throw new Error('Could not launch account list');
+    }
+    const args = rest[0] === '--' ? rest.slice(1) : rest;
+    const admin = args[0] === 'login' || args[0] === 'logout' ? args.slice(0, 2) : [];
+    try {
+      environment.CODEX_HOME = execFileSync(unixLauncher, ['__local-login', 'select', name, ...admin],
+        { encoding: 'utf8', env: environment, stdio: ['ignore', 'pipe', 'inherit'] });
+    } catch { return 1; }
+    if (name !== 'default') {
+      for (const key of ['OPENAI_API_KEY', 'CODEX_API_KEY', 'CODEX_ACCESS_TOKEN', 'OPENAI_ACCESS_TOKEN'])
+        delete environment[key];
+    }
+    argv = ['cli', ...rest];
+  }
   if (['cli', '__cli-owned', '__codex-app-server', 'install', 'update', 'update-restart', '__update-restart-worker', 'codex'].includes(subcommand ?? '')) {
     const paths = await setupPaths(environment);
     await assertLegacyCodexInstallation(environment, argv.slice(1), paths.gestaltHome, subcommand === '__cli-owned');
@@ -88,7 +116,7 @@ export async function main(): Promise<number> {
   // persistent JS-owned resource. An optional picker has already closed; the
   // legacy launcher retains its private-fd, sandbox and cleanup contracts.
   if (process.platform === 'linux' || process.platform === 'darwin') {
-    const selected = selectInteractiveRuntime({ legacyManager: fileURLToPath(new URL('./legacy/gestalt', import.meta.url)) });
+    const selected = selectInteractiveRuntime({ legacyManager: unixLauncher });
     if (selected.kind === 'unix-compatibility') selected.exec({ argv, cwd: process.cwd(), environment });
   }
   const metadata = { version: GESTALT_BUILD_VERSION, help: GESTALT_BUILD_HELP };

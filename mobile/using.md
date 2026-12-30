@@ -2,9 +2,14 @@
 
 ## Configuration and accounts
 
+To pick a ChatGPT login, run `npx gestalt cli --account work login --device-auth`
+on the host, follow the sign-in instructions and open **Sessions → New session**.
+Click **Refresh account choices**, choose **work** or your original **default**
+login, then **Create session**. See [setting up multiple logins](../cli/accounts.md#use-multiple-codex-logins-on-one-host).
+
 Configuration has six sections: General, Codex accounts, GitHub accounts,
 Git and GPG, Agents and models, and Advanced. Use Left/Right, Home and End to
-select a tab, then Tab into its panel. Account-management controls require a
+select a tab, then Tab into its panel. Managed vault controls require a
 compatible private host. Stock managed mode remains disabled pending native
 vault and isolation proof. A successful legacy login does not enable it.
 

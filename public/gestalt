@@ -887,6 +887,11 @@ Commands:
   update-restart [COMPONENT]
                             Update from a live Mobile session, then restart Mobile.
   cli [--] [args...]        Start Codex with ~/.codex-gestalt as CODEX_HOME.
+  cli --account list        List local Codex logins (default is the original home).
+  cli --account NAME login --device-auth
+                            Sign in to a new local account on this host.
+  cli --account NAME [--] [args...]
+                            Start Codex with that account's home and history.
   mobile [--] [args...]     Start the managed Gestalt Mobile executable.
                             Workspace defaults to ~/gestalt; override with --cwd ROOT.
   mobile reset-passkeys --public-origin ORIGIN --confirm
@@ -6024,7 +6029,143 @@ process.exitCode = interrupted ? interruptionCode : result.code;
 NODE
 }
 
+# This is local single-user profile selection. Managed installations retain
+# their existing admission checks. Only the manager resolves names to paths.
+local_login() {
+  assert_legacy_codex_account_canonical
+  require_command codex
+  node --input-type=module - "$codex_home" "$@" <<'LOGIN_JS'
+import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import {
+  existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
+  renameSync, rmSync, symlinkSync, writeFileSync
+} from 'node:fs';
+import { join, resolve } from 'node:path';
+
+const [base, action, value, ...args] = process.argv.slice(2);
+const root = resolve(base) + '.accounts';
+const validName = name => typeof name === 'string' && /^[a-z][a-z0-9_-]{0,47}$/.test(name) && !['list', 'default'].includes(name);
+function privateDirectory(path, create = false) {
+  if (create) mkdirSync(path, { mode: 0o700, recursive: true });
+  const stat = lstatSync(path, { throwIfNoEntry: false });
+  if (!stat) return false;
+  if (!stat.isDirectory() || stat.uid !== process.getuid() || (stat.mode & 0o077))
+    throw Error('Expected a private owner-only account directory.');
+  return true;
+}
+
+function provision(name) {
+  privateDirectory(root, true);
+  const home = join(root, name);
+  if (privateDirectory(home)) return;
+  const staging = mkdtempSync(join(root, '.new-'));
+  try {
+    // Share installed tooling only. Codex creates its own auth and history.
+    for (const resource of ['agents', 'bin', 'plugins', 'skills', 'rules', 'hooks.json', 'AGENTS.md', '.tmp/marketplaces']) {
+      const source = join(base, resource);
+      if (!existsSync(source)) continue;
+      if (resource.includes('/')) mkdirSync(join(staging, '.tmp'), { mode: 0o700 });
+      symlinkSync(source, join(staging, resource));
+    }
+    const config = readFileSync(join(base, 'config.toml'), 'utf8');
+    writeFileSync(join(staging, 'config.toml'),
+      config.replaceAll(join(base, 'bin/context-mode-mcp.mjs'), join(home, 'bin/context-mode-mcp.mjs')),
+      { mode: 0o600 });
+    writeFileSync(join(staging, '.gestalt-login'), randomUUID(), { mode: 0o600 });
+    renameSync(staging, home);
+  } finally {
+    rmSync(staging, { recursive: true, force: true });
+  }
+}
+
+function profile(name) {
+  if (name === 'default') return { home: base, accountRef: 'local_default', label: name };
+  if (!validName(name) || !privateDirectory(root)) throw Error('Unknown local account. Run gestalt cli --account list.');
+  const home = join(root, name);
+  if (!privateDirectory(home)) throw Error('Unknown account. Run gestalt cli --account ' + name + ' login --device-auth');
+  const id = readFileSync(join(home, '.gestalt-login'), 'utf8');
+  if (!/^[a-f0-9-]{36}$/.test(id)) throw Error('Invalid local login record.');
+  return { home, accountRef: 'local_' + id, label: name };
+}
+function signedIn(home) {
+  const env = { ...process.env, CODEX_HOME: home };
+  if (home !== base) {
+    for (const key of ['OPENAI_API_KEY', 'CODEX_API_KEY', 'CODEX_ACCESS_TOKEN', 'OPENAI_ACCESS_TOKEN']) delete env[key];
+  }
+  const result = spawnSync('codex', ['login', 'status'], {
+    env, cwd: home, stdio: 'ignore', timeout: 5000
+  });
+  if (result.error || result.signal) throw Error('Could not check Codex login status.');
+  return result.status === 0;
+}
+function run() {
+  if (action === 'list') {
+    const names = privateDirectory(root) ? readdirSync(root).filter(validName).sort() : [];
+    const accounts = [];
+    for (const name of ['default', ...names]) {
+      try {
+        const { home, ...account } = profile(name);
+        accounts.push({ ...account, status: signedIn(home) ? 'active' : 'signed-out' });
+      } catch {
+        console.error('gestalt: could not check local login ' + name);
+      }
+    }
+    const defaultAccountRef = accounts.some(row => row.label === 'default') ? 'local_default' : null;
+    if (args.length || (value !== undefined && value !== '--json')) throw Error('Usage: gestalt cli --account list [--json]');
+    if (value === '--json') console.log(JSON.stringify({ accounts, defaultAccountRef }));
+    else for (const account of accounts) console.log(account.label + '\t' + account.status);
+    return;
+  }
+  if (action !== 'select' && action !== 'resolve') throw Error('Invalid account operation.');
+  const name = value;
+  if (name !== 'default' && !validName(name))
+    throw Error('Use a lowercase account name starting with a letter, up to 48 letters, digits, underscores or hyphens.');
+  const command = args[0] === '--' ? args[1] : args[0];
+  if (action === 'select' && command === 'login' && validName(name) && !args.includes('status')) provision(name);
+  const account = profile(name);
+  if (action === 'resolve' && account.accountRef !== args[0]) throw Error('Local login changed.');
+  if ((action === 'resolve' || !['login', 'logout'].includes(command)) && !signedIn(account.home))
+    throw Error('Signed out. Run gestalt cli --account ' + name + ' login --device-auth');
+  process.stdout.write(account.home);
+}
+try { run(); }
+catch (error) {
+  console.error('gestalt: ' + (error.code ? 'Could not open local Codex profile. Check account files and permissions.' : error.message));
+  process.exitCode = 1;
+}
+LOGIN_JS
+}
+
 command_cli() {
+  if [[ ${1:-} == --account || ${1:-} == --account=* ]]; then
+    local name selected
+    if [[ $1 == --account ]]; then
+      (($# >= 2)) || die 'usage: gestalt cli --account NAME|list'
+      name=$2
+      shift 2
+    else
+      name=${1#--account=}
+      shift
+    fi
+    if [[ $name == list ]]; then
+      local_login list "$@"
+      return
+    fi
+    assert_legacy_codex_account "$@"
+    strip_separator "$@"
+    local operation=${forwarded_args[0]:-}
+    if [[ $operation == login || $operation == logout ]]; then
+      selected=$(local_login select "$name" "$operation" "${forwarded_args[1]:-}") || return 1
+    else
+      selected=$(local_login select "$name") || return 1
+    fi
+    if [[ $name != default ]]; then
+      unset OPENAI_API_KEY CODEX_API_KEY CODEX_ACCESS_TOKEN OPENAI_ACCESS_TOKEN
+    fi
+    export CODEX_HOME="$selected"
+    load_paths
+  fi
   assert_legacy_codex_account "$@"
   check_node_version
   require_command codex
@@ -6254,6 +6395,7 @@ command_mobile() {
   prepare_codex_approval_launcher
   exec env CODEX_HOME="$codex_home" GESTALT_HOME="$gestalt_home" \
     GESTALT_MANAGER_BIN="$manager_target" \
+    GESTALT_LOCAL_LOGINS_VERSION=1 \
     GESTALT_MANAGER_VERSION="$GESTALT_CLI_VERSION" \
     GESTALT_AGENTS_VERSION="$gestalt_agents_version" \
     GESTALT_AGENTS_PLUGIN_ROOT="$gestalt_plugin_root" \
@@ -6992,6 +7134,7 @@ GOAL
     update-restart) command_update_restart "$@" ;;
     __update-restart-worker) command_update_restart_worker "$@" ;;
     __codex-app-server) command_codex_app_server "$@" ;;
+    __local-login) local_login "$@" ;;
     __cli-owned) command_cli_owned "$@" ;;
     __scratch-hook) exec_node_program "$(session_scratch_runtime)" hook "$@" ;;
     scratch)

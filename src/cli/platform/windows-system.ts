@@ -10,6 +10,9 @@ type WindowsRead = (executable: string, argv: string[]) => Promise<ReadReply>;
 const execute = promisify(execFile);
 const unexpectedPrincipal = 'ACL permits another principal';
 
+/** A rejected write grant on the first namespace parent, distinct from an unsafe file ACL. */
+export class WindowsParentAclError extends Error {}
+
 export class WindowsStorageAclError extends Error {
   constructor(storagePath: unknown, cause?: unknown) {
     super(`Windows private storage: ${unexpectedPrincipal} (${storagePath})`, { cause });
@@ -66,6 +69,8 @@ export async function routeWindowsStorageRead(request: WindowsRequest, helper: W
     if (unsupportedAce(diagnostic, paths.length)) return legacy(request);
     if (request.operation === 'assert-private' && diagnostic === 'GESTALT_STORAGE_CHECK_V1 ace error=5 index=0\n')
       throw new WindowsStorageAclError(request.path, error);
+    if (request.operation === 'assert-namespace' && diagnostic === 'GESTALT_STORAGE_CHECK_V1 ace error=5 index=0\n')
+      throw new WindowsParentAclError(windowsReadFailure(error), { cause: error });
     throw new Error(windowsReadFailure(error), { cause: error });
   }
   if (reply.stderr.length !== 0) throw new Error('Windows native storage read produced unexpected diagnostics');
@@ -74,13 +79,7 @@ export async function routeWindowsStorageRead(request: WindowsRequest, helper: W
 
 // Original implementation, MIT licensed (see docs/native-platform-adapters.md).
 // Fixed source only: request values are JSON data, never PowerShell or C# source.
-export const windowsSystemScript = String.raw`
-$ErrorActionPreference = 'Stop'
-$ProgressPreference = 'SilentlyContinue'
-try {
-  $request = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:GESTALT_NATIVE_REQUEST)) | ConvertFrom-Json
-  $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
-  $privatePrincipals = @($sid.Value, 'S-1-5-18', 'S-1-5-32-544')
+const privateDirectoryFunctions = String.raw`
   function Assert-PrivateAcl($acl) {
     if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $sid.Value) { throw 'Storage owner differs from current user' }
     $full = $false
@@ -93,6 +92,119 @@ try {
     }
     if (-not $full) { throw 'Current user lacks private full control' }
   }
+  function New-PrivateDirectory($destination) {
+    if ([IO.Directory]::Exists($destination) -or [IO.File]::Exists($destination)) { throw 'Destination already exists' }
+    $acl = New-Object Security.AccessControl.DirectorySecurity
+    $acl.SetOwner($sid)
+    $acl.SetAccessRuleProtection($true, $false)
+    $rule = New-Object Security.AccessControl.FileSystemAccessRule($sid, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')
+    $acl.AddAccessRule($rule)
+    $directory = New-Object IO.DirectoryInfo($destination)
+    $directory.Create($acl)
+    Assert-PrivateAcl ($directory.GetAccessControl())
+  }
+`;
+
+const windowsMoveApi = String.raw`
+  # Define fixed P/Invoke signatures with Reflection.Emit: no runtime C#/TS
+  # compiler, downloaded DLL, source interpolation or persistent build product.
+  $assemblyName = New-Object Reflection.AssemblyName('GestaltNativeSystem')
+  $assembly = [AppDomain]::CurrentDomain.DefineDynamicAssembly($assemblyName, [Reflection.Emit.AssemblyBuilderAccess]::Run)
+  $module = $assembly.DefineDynamicModule('GestaltNativeSystem')
+  $type = $module.DefineType('GestaltNativeSystem', [Reflection.TypeAttributes]::Public)
+  $attributes = [Reflection.MethodAttributes]::Public -bor [Reflection.MethodAttributes]::Static -bor [Reflection.MethodAttributes]::PinvokeImpl
+  $move = $type.DefinePInvokeMethod('MoveFileExW', 'kernel32.dll', $attributes, [Reflection.CallingConventions]::Standard, [bool], [Type[]]@([string], [string], [uint32]), [Runtime.InteropServices.CallingConvention]::Winapi, [Runtime.InteropServices.CharSet]::Unicode)
+  $move.SetImplementationFlags([Reflection.MethodImplAttributes]::PreserveSig)
+`;
+
+const windowsProfileScript = String.raw`
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+try {
+  $request = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:GESTALT_NATIVE_REQUEST)) | ConvertFrom-Json
+  $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
+  $privatePrincipals = @($sid.Value, 'S-1-5-18', 'S-1-5-32-544')
+${privateDirectoryFunctions}
+${windowsMoveApi}
+  $open = $type.DefinePInvokeMethod('CreateFileW', 'kernel32.dll', $attributes, [Reflection.CallingConventions]::Standard, [Microsoft.Win32.SafeHandles.SafeFileHandle], [Type[]]@([string],[uint32],[uint32],[IntPtr],[uint32],[uint32],[IntPtr]), [Runtime.InteropServices.CallingConvention]::Winapi, [Runtime.InteropServices.CharSet]::Unicode)
+  $open.SetImplementationFlags([Reflection.MethodImplAttributes]::PreserveSig)
+  $native = $type.CreateType()
+  # Open the directory itself, without following reparse points or sharing delete access.
+  function Open-Directory($dir) {
+    $handle = $native::CreateFileW($dir, 1, 3, [IntPtr]::Zero, 3, 0x02200000, [IntPtr]::Zero)
+    if ($handle.IsInvalid) { throw "Cannot lock directory: $dir" }
+    $item = Get-Item -LiteralPath $dir -Force
+    if (!$item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Redirected profile directory refused' }
+    if ($item.GetAccessControl().GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $sid.Value) { throw 'Profile directory owner differs from current user' }
+    return $handle
+  }
+  if ($request.name -cnotmatch '^[a-z0-9][a-z0-9-]{0,62}$') { throw 'Invalid profile name' }
+  $homeHandle = Open-Directory $request.path
+  # A Codex sandbox grant can be paired with an unmapped capability SID.
+  # Neither is trusted. Keep both directories pinned and require an independent private DACL.
+  $homeAcl = [IO.Directory]::GetAccessControl($request.path)
+  $sandbox = New-Object Security.Principal.NTAccount([Environment]::MachineName, 'CodexSandboxUsers')
+  try { $sandboxSid = $sandbox.Translate([Security.Principal.SecurityIdentifier]).Value }
+  catch [Security.Principal.IdentityNotMappedException] { throw 'Untrusted namespace parent' }
+  $modify = [Security.AccessControl.FileSystemRights]::Modify -bor [Security.AccessControl.FileSystemRights]::Synchronize
+  $found = $false
+  foreach ($rule in $homeAcl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+    $id = $rule.IdentityReference
+    if ($rule.AccessControlType -ne 'Allow' -or $id.Value -in $privatePrincipals) { continue }
+    if ($rule.IsInherited -or $rule.FileSystemRights -ne $modify -or $rule.PropagationFlags -ne 'None') { throw 'Untrusted namespace parent' }
+    if ($id.Value -eq $sandboxSid) { $found = $true; continue }
+    if ($id.Value -match '^S-1-5-21-') {
+      try { [void]$id.Translate([Security.Principal.NTAccount]) }
+      catch [Security.Principal.IdentityNotMappedException] { continue }
+    }
+    throw 'Untrusted namespace parent'
+  }
+  if (!$found) { throw 'Untrusted namespace parent' }
+  $root = [IO.Path]::Combine($request.path, 'skill-profiles')
+  if (![IO.Directory]::Exists($root)) { New-PrivateDirectory $root }
+  $rootHandle = Open-Directory $root
+  $acl = [IO.Directory]::GetAccessControl($root)
+  Assert-PrivateAcl $acl
+  if (!$acl.AreAccessRulesProtected) { throw 'Skill profiles require a private directory with inheritance disabled' }
+  $file = [IO.Path]::Combine($root, $request.name + '.yml')
+  $lock = [IO.File]::Open($file + '.lock', 'CreateNew', 'Write', 'None')
+  try {
+    if ([IO.File]::Exists($file)) {
+      $item = Get-Item -LiteralPath $file -Force
+      if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Linked profile refused' }
+      Assert-PrivateAcl ($item.GetAccessControl())
+    }
+    if ($request.remove) { [IO.File]::Delete($file) }
+    else {
+      $stage = $file + '.' + [Guid]::NewGuid() + '.tmp'
+      $stream = [IO.File]::Open($stage, 'CreateNew', 'Write', 'None')
+      try {
+        try {
+          [Console]::OpenStandardInput().CopyTo($stream)
+          if ($stream.Length -ne $request.size) { throw 'Incomplete profile' }
+          $stream.Flush($true)
+        } finally { $stream.Dispose() }
+        Assert-PrivateAcl ([IO.File]::GetAccessControl($stage))
+        if (!$native::MoveFileExW($stage, $file, 9)) { throw 'Could not replace profile' }
+      } finally { [IO.File]::Delete($stage) }
+    }
+  } finally {
+    $lock.Dispose()
+    [IO.File]::Delete($file + '.lock')
+  }
+  $rootHandle.Dispose()
+  $homeHandle.Dispose()
+} catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }
+`;
+
+export const windowsSystemScript = String.raw`
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+try {
+  $request = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:GESTALT_NATIVE_REQUEST)) | ConvertFrom-Json
+  $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
+  $privatePrincipals = @($sid.Value, 'S-1-5-18', 'S-1-5-32-544')
+${privateDirectoryFunctions}
   if ($request.operation -eq 'assert-namespace') {
     $trusted = @($sid.Value, 'S-1-5-18', 'S-1-5-32-544', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
     $adminMembers = $null
@@ -118,15 +230,7 @@ try {
       }
     }
   } elseif ($request.operation -eq 'create-directory') {
-    if ([IO.Directory]::Exists($request.path) -or [IO.File]::Exists($request.path)) { throw 'Destination already exists' }
-    $acl = New-Object Security.AccessControl.DirectorySecurity
-    $acl.SetOwner($sid)
-    $acl.SetAccessRuleProtection($true, $false)
-    $rule = New-Object Security.AccessControl.FileSystemAccessRule($sid, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')
-    $acl.AddAccessRule($rule)
-    $directory = New-Object IO.DirectoryInfo($request.path)
-    $directory.Create($acl)
-    Assert-PrivateAcl ($directory.GetAccessControl())
+    New-PrivateDirectory $request.path
   } elseif ($request.operation -eq 'repair-setup-sandbox-acl') {
     $item = Get-Item -LiteralPath $request.path -Force
     if (-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'Expected an ordinary setup home directory' }
@@ -158,15 +262,7 @@ try {
     if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'Reparse point refused' }
     Assert-PrivateAcl ($item.GetAccessControl())
   } elseif ($request.operation -eq 'replace' -or $request.operation -eq 'connect-pipe') {
-    # Define fixed P/Invoke signatures with Reflection.Emit: no runtime C#/TS
-    # compiler, downloaded DLL, source interpolation or persistent build product.
-    $assemblyName = New-Object Reflection.AssemblyName('GestaltNativeSystem')
-    $assembly = [AppDomain]::CurrentDomain.DefineDynamicAssembly($assemblyName, [Reflection.Emit.AssemblyBuilderAccess]::Run)
-    $module = $assembly.DefineDynamicModule('GestaltNativeSystem')
-    $type = $module.DefineType('GestaltNativeSystem', [Reflection.TypeAttributes]::Public)
-    $attributes = [Reflection.MethodAttributes]::Public -bor [Reflection.MethodAttributes]::Static -bor [Reflection.MethodAttributes]::PinvokeImpl
-    $move = $type.DefinePInvokeMethod('MoveFileExW', 'kernel32.dll', $attributes, [Reflection.CallingConventions]::Standard, [bool], [Type[]]@([string], [string], [uint32]), [Runtime.InteropServices.CallingConvention]::Winapi, [Runtime.InteropServices.CharSet]::Unicode)
-    $move.SetImplementationFlags([Reflection.MethodImplAttributes]::PreserveSig)
+${windowsMoveApi}
     $peer = $type.DefinePInvokeMethod('GetNamedPipeServerProcessId', 'kernel32.dll', $attributes, [Reflection.CallingConventions]::Standard, [bool], [Type[]]@([Microsoft.Win32.SafeHandles.SafePipeHandle], [uint32].MakeByRefType()), [Runtime.InteropServices.CallingConvention]::Winapi, [Runtime.InteropServices.CharSet]::Auto)
     $peer.SetImplementationFlags([Reflection.MethodImplAttributes]::PreserveSig)
     $native = $type.CreateType()
@@ -207,16 +303,22 @@ export function startWindowsSystem(request: WindowsRequest) {
   const nativeRequest = { ...request };
   for (const key of ['path', 'source']) if (typeof nativeRequest[key] === 'string') nativeRequest[key] = path.toNamespacedPath(nativeRequest[key]);
   return spawn(path.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), [
-    '-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(windowsSystemScript, 'utf16le').toString('base64'),
+    '-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(request.operation === 'write-profile' ? windowsProfileScript : windowsSystemScript, 'utf16le').toString('base64'),
   ], {
     shell: false, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
     env: { ...process.env, GESTALT_NATIVE_REQUEST: Buffer.from(JSON.stringify(nativeRequest)).toString('base64') },
   });
 }
 
-async function legacyWindowsSystem(request: WindowsRequest): Promise<void> {
+/** Replace or delete a profile while both directory handles remain open. */
+export function writeSandboxProfile(home: string, name: string, input?: Buffer): Promise<void> {
+  return legacyWindowsSystem({ operation: 'write-profile', path: home, name, remove: !input, size: input?.length }, input);
+}
+
+async function legacyWindowsSystem(request: WindowsRequest, input?: Buffer): Promise<void> {
   const child = startWindowsSystem(request);
-  child.stdin.end();
+  child.stdin.on('error', () => { /* An ACL refusal can close stdin early. */ });
+  child.stdin.end(input);
   let error = '';
   child.stderr.setEncoding('utf8');
   child.stderr.on('data', bytes => { error = (error + bytes).slice(-8192); });
@@ -228,6 +330,9 @@ async function legacyWindowsSystem(request: WindowsRequest): Promise<void> {
       const diagnostic = error.trim();
       if (request.operation === 'assert-private' && diagnostic === unexpectedPrincipal)
         return reject(new WindowsStorageAclError(request.path));
+      if (request.operation === 'assert-namespace' && Array.isArray(request.paths) &&
+          diagnostic === `Untrusted namespace parent can redirect managed storage: ${request.paths[0]}`)
+        return reject(new WindowsParentAclError(`Windows private storage: ${diagnostic}`));
       const location = ['assert-private', 'create-directory', 'repair-setup-sandbox-acl'].includes(String(request.operation))
         ? ` (${request.path})` : '';
       reject(new Error(`Windows private storage: ${diagnostic || `exit ${code}`}${location}`));

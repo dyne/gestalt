@@ -54,7 +54,7 @@ function mockTerminal(t, columns, rows) {
   return { press, frame };
 }
 
-for (const [columns, rows] of [[80, 24], [52, 16]]) test(`the skill editor toggles, filters, and saves profiles at ${columns}×${rows}`, { timeout: 8000 }, async t => {
+for (const [columns, rows] of [[112, 28], [80, 24], [52, 16]]) test(`the skill editor toggles, filters, and saves profiles at ${columns}×${rows}`, { timeout: 8000 }, async t => {
   const { press, frame } = mockTerminal(t, columns, rows);
   const profiles = new Map();
   const skills = [
@@ -66,6 +66,13 @@ for (const [columns, rows] of [[80, 24], [52, 16]]) test(`the skill editor toggl
     save: async profile => { profiles.set(profile.name, profile); }, delete: async name => profiles.delete(name) });
   try {
     await frame(/› \[ \] Atlas/);
+    if (columns >= 90) {
+      await frame(/Atlas · Disabled/);
+      press('\t');
+      await frame(/› Open or create a profile/);
+      press('\t');
+      await frame(/› \[ \] Atlas/);
+    }
     press(' ');
     await frame(/› \[x\] Atlas/);
     press('\x1b[B');
@@ -321,3 +328,40 @@ test('profile launch repairs only owned default directories and doctor can inspe
     await writeFile(root, 'ordinary file');
     await assert.rejects(store.list(), /require a directory/);
   });
+
+test('Windows profiles stay private under a sandbox-writable Gestalt home', { skip: process.platform !== 'win32' }, async t => {
+  const { homedir } = await import('node:os');
+  const { execFileSync } = await import('node:child_process');
+  const { SetupContext } = await import('../src/cli/setup/context.ts');
+  const { windowsSystem } = await import('../src/cli/platform/windows-system.ts');
+  const directory = await mkdtemp(path.join(homedir(), 'gestalt-profiles-'));
+  const gestaltHome = path.join(directory, '.gestalt');
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const system = path.join(process.env.SystemRoot, 'System32');
+  const group = process.env.COMPUTERNAME + '\\CodexSandboxUsers';
+  try { execFileSync(path.join(system, 'net.exe'), ['localgroup', 'CodexSandboxUsers'], { stdio: 'ignore' }); }
+  catch { return t.skip('Requires the local CodexSandboxUsers group'); }
+  const grant = dir => execFileSync(path.join(system, 'icacls.exe'), [dir, '/grant', group + ':(OI)(CI)(M)']);
+  await windowsSystem({ operation: 'create-directory', path: gestaltHome });
+  grant(gestaltHome);
+  // Codex can also leave a second, unmapped SID with the same explicit grant.
+  execFileSync(path.join(system, 'WindowsPowerShell/v1.0/powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', `
+    $ErrorActionPreference = 'Stop'
+    $acl = [IO.Directory]::GetAccessControl($env:PROFILE_FIXTURE)
+    $id = New-Object Security.Principal.SecurityIdentifier('S-1-5-21-111111111-222222222-333333333-4444')
+    $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($id,'Modify','ContainerInherit,ObjectInherit','None','Allow')))
+    [IO.Directory]::SetAccessControl($env:PROFILE_FIXTURE, $acl)
+  `], { env: { ...process.env, PROFILE_FIXTURE: gestaltHome } });
+  const environment = { USERPROFILE: homedir(), GESTALT_HOME: gestaltHome };
+  const store = new FileSkillProfiles(new SetupContext({ environment }, {}, await setupPaths(environment), '1'));
+  const profile = { name: 'work', skills: [] };
+  await store.save(profile);
+  await store.save({ ...profile, browser: false });
+  assert.deepEqual((await store.list()).profiles, [{ ...profile, browser: false }]);
+  const root = path.join(gestaltHome, 'skill-profiles');
+  await windowsSystem({ operation: 'assert-private', path: path.join(root, 'work.yml') });
+  assert.equal(await store.delete('work'), true);
+  assert.deepEqual((await store.list()).profiles, []);
+  grant(root);
+  await assert.rejects(store.save(profile), /ACL permits another principal/);
+});

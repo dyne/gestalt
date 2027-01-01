@@ -17,7 +17,7 @@ export interface EditorPorts {
   delete(name: string): Promise<boolean>;
 }
 
-const accent = '#c7460c';
+const accent = '#e47339';
 const border = '#75695b';
 const safeText = (value: string) => value.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ');
 const message = (error: unknown) => safeText(error instanceof Error ? error.message : String(error));
@@ -37,19 +37,20 @@ export type PickerChoice = LaunchChoice | { kind: 'manage' };
 
 type MenuRow = { value: string; label: string; group?: string; color?: string; disabled?: boolean; description?: string };
 type MenuProps = ComponentKeyProps & { rows: readonly MenuRow[]; limit: number; enabled?: boolean; initial?: string;
+  focus?: string; onFocus?(value: string): void;
   submit(value: string): void; space?(value: string): void; cancel(): void };
 
 /** A windowed menu whose Enter action follows the highlighted row. */
-const ProfileMenu = component('ProfileMenu', ({ rows, limit, enabled = true, initial, submit, space = submit, cancel }: MenuProps) => {
+const ProfileMenu = component('ProfileMenu', ({ rows, limit, enabled = true, initial, focus, onFocus, submit, space = submit, cancel }: MenuProps) => {
   const [highlight, setHighlight] = useState(initial);
-  const activeRow = () => rows.find(row => row.value === highlight() && !row.disabled) ?? rows.find(row => !row.disabled);
+  const activeRow = () => rows.find(row => row.value === (focus ?? highlight()) && !row.disabled) ?? rows.find(row => !row.disabled);
   const active = activeRow();
   const index = active ? rows.indexOf(active) : 0;
   function move(direction: -1 | 1): void {
     const current = activeRow(), start = current ? rows.indexOf(current) : 0;
     for (let next = start + direction; next >= 0 && next < rows.length; next += direction) {
       const row = rows[next]!;
-      if (!row.disabled) { setHighlight(row.value); return; }
+      if (!row.disabled) { (onFocus ?? setHighlight)(row.value); return; }
     }
   }
   useInteraction(event => {
@@ -62,8 +63,14 @@ const ProfileMenu = component('ProfileMenu', ({ rows, limit, enabled = true, ini
     switch (name) {
       case 'arrowup': case 'k': move(-1); return true;
       case 'arrowdown': case 'j': move(1); return true;
-      case 'home': setHighlight(rows.find(row => !row.disabled)?.value); return true;
-      case 'end': setHighlight(rows.findLast(row => !row.disabled)?.value); return true;
+      case 'tab': case 'home': case 'end': {
+        if (name === 'tab' && !onFocus) return false;
+        const target = name === 'end' ? rows.findLast(row => !row.disabled)
+          : name === 'tab' && current?.value.startsWith('s:') ? rows.find(row => row.value === 'profile')
+          : rows.find(row => !row.disabled);
+        if (target) (onFocus ?? setHighlight)(target.value);
+        return true;
+      }
       case 'enter': if (current) submit(current.value); return true;
       case 'escape': cancel(); return true;
       default: return false;
@@ -138,7 +145,8 @@ export async function editProfiles(ports: EditorPorts): Promise<void> {
     const [draft, setDraft] = useState(draftFor(catalog, defaults));
     const [status, setStatus] = useState('');
     const [filter, setFilter] = useState('');
-    const [detail, setDetail] = useState<string | undefined>(undefined);
+    const [focus, setFocus] = useState('');
+    const [expanded, setExpanded] = useState(false);
     const [changed, setChanged] = useState(false);
     const [busy, setBusy] = useState(false);
     const [dialog, setDialog] = useState<{ title: string; choices: readonly string[]; initial: string;
@@ -159,23 +167,25 @@ export async function editProfiles(ports: EditorPorts): Promise<void> {
       if (value === 'browser') {
         updateDraft({ ...active, browser: !active.browser });
       } else if (value.startsWith('s:')) {
-        const index = Number(value.slice(2));
-        updateDraft({ ...active, skills: active.skills.map((skill, i) =>
-          i === index ? { ...skill, enabled: !skill.enabled } : skill) });
+        const path = value.slice(2);
+        updateDraft({ ...active, skills: active.skills.map(skill =>
+          skill.path === path ? { ...skill, enabled: !skill.enabled } : skill) });
       }
     }
     async function action(value: string) {
       if (busy()) return;
       if (value === 'browser') { toggle(value); return; }
       if (value.startsWith('s:')) {
-        const path = draft().skills[Number(value.slice(2))]?.path;
-        setDetail(detail() === path ? undefined : path);
+        setExpanded(!expanded());
         return;
       }
       setBusy(true);
       const active = draft();
       try {
         switch (value) {
+          case 'exit':
+            if (!changed() || await confirm('Discard unsaved changes?')) exit();
+            break;
           case 'profile': {
             const emptyProfile = 'Start with no skills';
             const importProfile = 'Import from ~/.gestalt…';
@@ -189,14 +199,15 @@ export async function editProfiles(ports: EditorPorts): Promise<void> {
               if (changed() && !await confirm('Discard edits and preview imported profile?')) return;
               updateDraft(draftFor(catalog, source));
               setFilter('');
-              setDetail(undefined);
+              setFocus('');
               setStatus(`Imported ${source.name} as a draft. Ctrl+S to save.`);
               return;
             }
             const selected = list.profiles.find(profile => profile.name === choice);
             if (selected && selected.name === active.selected) return;
+            if (changed() && !await confirm('Discard unsaved changes?')) return;
             setDraft(draftFor(catalog, selected ?? defaults, selected?.name, choice === emptyProfile));
-            setDetail(undefined);
+            setFocus('');
             setFilter('');
             setChanged(false);
             setStatus('');
@@ -205,7 +216,7 @@ export async function editProfiles(ports: EditorPorts): Promise<void> {
           case 'filter': {
             const query = await app.prompts.input('Filter skills', { default: filter() });
             setFilter(query.trim());
-            setDetail(undefined);
+            setFocus('');
             break;
           }
           case 'save-as': case 'save': {
@@ -227,7 +238,7 @@ export async function editProfiles(ports: EditorPorts): Promise<void> {
               if (!await ports.delete(active.selected)) throw new Error('The saved skill profile disappeared.');
               list = await ports.list();
               setDraft(draftFor(catalog, defaults));
-              setDetail(undefined);
+              setFocus('');
               setFilter('');
               setChanged(false);
               setStatus(`Deleted ${active.selected}.`);
@@ -241,7 +252,6 @@ export async function editProfiles(ports: EditorPorts): Promise<void> {
               ? [...active.skills, ...active.missing] : active.empty ? [] : defaults?.skills;
             catalog = next;
             setDraft({ ...active, ...reconcileSkills(next.skills, selection) });
-            setDetail(undefined);
             setStatus('Refreshed skills.');
             break;
           }
@@ -257,21 +267,26 @@ export async function editProfiles(ports: EditorPorts): Promise<void> {
     useShortcut('ctrl+o', () => action('profile'));
     useShortcut('ctrl+r', () => action('refresh'));
     useShortcut('/', () => action('filter'));
-    const selected = current.skills.find(skill => skill.path === detail());
+    const wide = columns >= 90 && rows >= 16;
     const query = filter().toLowerCase();
-    const skillRows = current.skills.flatMap((skill, index): MenuRow[] => {
+    const skillRows = current.skills.flatMap((skill): MenuRow[] => {
       if (query && ![skill.name, skill.displayName, skill.shortDescription, skill.description]
         .some(value => value?.toLowerCase().includes(query))) return [];
-      return [{ value: `s:${index}`, group: 'Skills',
+      const summary = skill.shortDescription || skill.description;
+      return [{ value: `s:${skill.path}`, group: 'Skills',
         label: `${skill.enabled ? '[x]' : '[ ]'} ${safeText(skill.displayName ?? skill.name)}${skill.verified ? ' · Gestalt verified' : ''}`,
-        ...(skill.shortDescription ? { description: safeText(skill.shortDescription) } : {}),
+        ...(!wide && (!expanded() || rows < 20) && summary
+          ? { description: safeText(summary) } : {}),
       }];
     });
     const warning = [...list.warnings, ...catalog.warnings][0] ??
       (ports.fromDefault && !list.profiles.length ? 'Empty home. Ctrl+O to import from ~/.gestalt.' : undefined);
     const currentDialog = dialog();
-    const showDetail = selected && rows >= 20;
-    const rowsBelow = showDetail ? 17 : 12;
+    const active = !focus() || (focus().startsWith('s:') && !skillRows.some(row => row.value === focus()))
+      ? skillRows[0]?.value : focus();
+    const selected = current.skills.find(skill => 's:' + skill.path === active);
+    const showDetail = selected && !currentDialog && (wide || (expanded() && rows >= 20));
+    const rowsBelow = showDetail && !wide ? 17 : 12;
     const profileLabel = current.selected || (current.empty ? 'Empty profile' : 'New profile');
     return Panel({ title: 'Manage skill profiles', borderStyle: 'round', borderColor: border, padding: 0, paddingX: 1 },
       Text({ bold: true, wrap: 'truncate' }, `${profileLabel} · ${current.skills.filter(skill => skill.enabled).length} of ${current.skills.length} skills enabled${changed() ? ' · Unsaved changes' : ''}`),
@@ -279,7 +294,9 @@ export async function editProfiles(ports: EditorPorts): Promise<void> {
         ProfileMenu({ key: 'dialog', initial: currentDialog.initial, limit: Math.max(2, rows - 17),
           rows: currentDialog.choices.map(value => ({ value, label: value })),
           submit: value => currentDialog.resolve(value), cancel: () => currentDialog.resolve(undefined) }))
-      : ProfileMenu({ key: `editor-controls:${current.selected}:${filter()}`, enabled: !busy(), limit: Math.max(2, rows - rowsBelow),
+      : Box({ flexDirection: wide ? 'row' : 'column' },
+        Box({ flexDirection: 'column', width: wide && selected ? Math.floor(columns * 0.45) : Math.max(1, columns - 6) },
+        ProfileMenu({ focus: focus(), onFocus: setFocus, key: `editor-controls:${current.selected}:${filter()}`, enabled: !busy(), limit: Math.max(2, rows - rowsBelow),
         rows: [
           ...skillRows,
           ...(skillRows.length ? [] : [{ value: ':no-skills', label: query ? 'No matching skills' : 'No skills found', group: 'Skills', disabled: true }]),
@@ -294,20 +311,21 @@ export async function editProfiles(ports: EditorPorts): Promise<void> {
           { value: 'refresh', label: 'Refresh skills' },
         ],
         submit: value => { void action(value); }, space: toggle,
-        cancel: () => { if (filter()) setFilter(''); else exit(); },
-      }),
-      ...(showDetail ? [Box({ flexDirection: 'column' },
+        cancel: () => { if (filter()) { setFilter(''); setFocus(''); } else void action('exit'); },
+      })),
+      ...(showDetail ? [Box({ flexDirection: 'column', ...(wide ? { width: Math.floor(columns * 0.55) - 6, paddingLeft: 2 } : {}) },
         Text({ bold: true, wrap: 'truncate' }, safeText(selected.displayName ?? selected.name), selected.enabled ? ' · Enabled' : ' · Disabled'),
-        Text({ wrap: 'truncate' }, safeText(selected.description ?? '')),
-        ...(selected.shortDescription ? [Text({ wrap: 'truncate' }, safeText(selected.shortDescription))] : []),
+        Box({ height: wide ? Math.min(rows - 12, expanded() ? 10 : 4) : 1, overflow: 'hidden' },
+          Text({ wrap: wide ? 'wrap' : 'truncate' }, safeText(selected.description || selected.shortDescription || ''))),
+        ...(selected.shortDescription && selected.description ? [Text({ wrap: 'truncate' }, safeText(selected.shortDescription))] : []),
         Text({ dim: true, wrap: 'truncate' }, safeText(selected.path)),
         ...(selected.dependencies?.length ? [Text({ wrap: 'truncate' }, safeText(selected.dependencies.map(tool =>
-          `${tool.type}: ${tool.value}${tool.description ? ` – ${tool.description}` : ''}`).join(' · ')))] : []))] : []),
+          `${tool.type}: ${tool.value}${tool.description ? ` – ${tool.description}` : ''}`).join(' · ')))] : []))] : [])),
       ...(filter() && !currentDialog ? [Text({ dim: true, wrap: 'truncate' },
         `Filter: ${safeText(filter())} · ${skillRows.length} ${skillRows.length === 1 ? 'match' : 'matches'}`)] : []),
       ...(status() || warning ? [Text({ color: warning && !status() ? 'yellow' : accent, wrap: 'truncate' }, status() || safeText(warning!))] : []),
       ...(currentDialog ? [instructions('↑ ↓ Move   Enter Choose   Esc Cancel')] : [
-        instructions(columns >= 57 ? '↑ ↓ Move   Space Toggle   Enter Open   / Filter' : '↑ ↓ Move   Space Toggle   / Filter'),
+        instructions(columns >= 76 ? '↑↓ Move   Space Toggle   Enter Details   Tab Jump   / Filter' : columns >= 57 ? '↑ ↓ Move   Space Toggle   Enter Open   / Filter' : '↑ ↓ Move   Space Toggle   / Filter'),
         instructions(`Ctrl+S Save   Ctrl+O Profiles   Esc ${filter() ? 'Clear filter' : changed() ? 'Discard' : 'Back'}`),
       ]));
   });

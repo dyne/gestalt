@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { absent, optionalStat, type SetupContext } from '../setup/context.ts';
+import { assertStableParents } from '../platform/namespace.ts';
+import { WindowsParentAclError, writeSandboxProfile } from '../platform/windows-system.ts';
 import { checkSkillProfileDirectories } from './directories.ts';
 import { profileName, type SkillProfile } from './model.ts';
 import type { ProfileList } from './tui.ts';
@@ -73,6 +75,23 @@ export class FileSkillProfiles {
     return this.read(path.join(workspace, 'gestalt-skills.yml'));
   }
 
+  /** The home can be shared with a sandbox. Pin it while modifying the private child. */
+  private async writeWindows(name: string, bytes?: Buffer): Promise<void> {
+    const home = this.context.paths.gestaltHome;
+    const file = path.join(this.root, profileName(name) + '.yml');
+    let storage;
+    try { storage = await this.context.storage(this.root); }
+    catch (error) {
+      // Only a rejection of the immediate parent can use the pinned sandbox path.
+      if (!(error instanceof WindowsParentAclError)) throw error;
+      await assertStableParents(home, undefined, this.context.windowsReadHelper);
+      return writeSandboxProfile(home, profileName(name), bytes);
+    }
+    if (bytes) return storage.replaceFile(file, bytes);
+    await storage.assertPrivate(file, 'file');
+    await rm(file);
+  }
+
   /** Atomically replace the named profile without exposing a partially written YAML file. */
   async save(profile: SkillProfile): Promise<void> {
     const bytes = Buffer.from(serializeProfileYaml(profile));
@@ -81,13 +100,7 @@ export class FileSkillProfiles {
     const file = path.join(this.root, `${profileName(profile.name)}.yml`);
     const previous = await optionalStat(file);
     if (previous && (!previous.isFile() || previous.nlink !== 1)) throw new Error('Refusing to overwrite a linked or special profile file.');
-    if (process.platform === 'win32') {
-      // The profile directory is private. The Gestalt home only needs to be
-      // a stable namespace parent, so read-only grants there are compatible.
-      const storage = await this.context.storage(this.root);
-      await storage.replaceFile(file, bytes);
-      return;
-    }
+    if (process.platform === 'win32') return this.writeWindows(profile.name, bytes);
     await mkdir(this.root, { recursive: true, mode: 0o700 });
     await this.checkRoot();
     const temporary = path.join(this.root, `.profile-${randomUUID()}.tmp`);
@@ -102,11 +115,8 @@ export class FileSkillProfiles {
     const current = await optionalStat(file);
     if (!current) return false;
     if (!current.isFile() || current.nlink !== 1) throw new Error('Refusing to delete a linked or special profile file.');
-    if (process.platform === 'win32') {
-      const storage = await this.context.storage(this.root);
-      await storage.assertPrivate(file, 'file');
-    }
-    await rm(file);
+    if (process.platform === 'win32') await this.writeWindows(name);
+    else await rm(file);
     return true;
   }
 }

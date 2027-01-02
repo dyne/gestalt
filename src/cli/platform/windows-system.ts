@@ -138,7 +138,7 @@ ${windowsMoveApi}
     if ($item.GetAccessControl().GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $sid.Value) { throw 'Profile directory owner differs from current user' }
     return $handle
   }
-  if ($request.name -cnotmatch '^[a-z0-9][a-z0-9-]{0,62}$') { throw 'Invalid profile name' }
+  if ($request.name -cnotmatch '\A(?:[a-z0-9][a-z0-9-]{0,62}\.yml|\.launch-[a-f0-9]{64}\.json)\z') { throw 'Invalid profile name' }
   $homeHandle = Open-Directory $request.path
   # A Codex sandbox grant can be paired with an unmapped capability SID.
   # Neither is trusted. Keep both directories pinned and require an independent private DACL.
@@ -166,7 +166,7 @@ ${windowsMoveApi}
   $acl = [IO.Directory]::GetAccessControl($root)
   Assert-PrivateAcl $acl
   if (!$acl.AreAccessRulesProtected) { throw 'Skill profiles require a private directory with inheritance disabled' }
-  $file = [IO.Path]::Combine($root, $request.name + '.yml')
+  $file = [IO.Path]::Combine($root, $request.name)
   $lock = [IO.File]::Open($file + '.lock', 'CreateNew', 'Write', 'None')
   try {
     if ([IO.File]::Exists($file)) {

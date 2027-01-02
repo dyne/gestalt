@@ -2,6 +2,7 @@ import { Box, Panel, Text, component, render, useApp, useInteraction, useShortcu
   useTerminalSize } from 'tuiuiu.js';
 import type { AppHandle, ComponentKeyProps, ScreenMode } from 'tuiuiu.js';
 import { PromptCancelledError } from 'tuiuiu.js/interaction';
+import type { LaunchPreferences } from './store.ts';
 import type { WindowsSandboxBackend } from '../runtime/sandbox.ts';
 import { profileName, reconcileSkills } from './model.ts';
 import type { CatalogSkill, SkillEntry, SkillProfile } from './model.ts';
@@ -33,7 +34,8 @@ async function runTui(view: Parameters<typeof render>[0], screen: ScreenMode, mo
 }
 
 type LaunchChoice = ({ kind: 'none' } | { kind: 'profile'; profile: SkillProfile }) & { windowsSandbox?: WindowsSandboxBackend };
-export type PickerChoice = LaunchChoice | { kind: 'manage' };
+export type PickerChoice = LaunchChoice | { kind: 'manage' } | { kind: 'account'; name: string };
+interface Session extends LaunchPreferences { cwd: string; accounts: string[]; account: string; suggested: string; explicitSandbox: boolean }
 
 type MenuRow = { value: string; label: string; group?: string; color?: string; disabled?: boolean; description?: string };
 type MenuProps = ComponentKeyProps & { rows: readonly MenuRow[]; limit: number; enabled?: boolean; initial?: string;
@@ -88,30 +90,48 @@ const ProfileMenu = component('ProfileMenu', ({ rows, limit, enabled = true, ini
 });
 
 /** Choose launch-only settings. Leaving the picker cancels the launch. */
-export async function pickProfile(list: ProfileList, askWindowsSandbox = false): Promise<PickerChoice | undefined> {
+export async function pickProfile(list: ProfileList, askWindowsSandbox = false, session?: Session): Promise<PickerChoice | undefined> {
   let choice: PickerChoice | undefined;
-  const choices = new Map<string, PickerChoice>([
+  const choices = new Map<string, LaunchChoice | { kind: 'manage' }>([
     ...list.profiles.map(profile => [profile.name, { kind: 'profile', profile }] as const),
     [':manage', { kind: 'manage' }], [':none', { kind: 'none' }]]);
   const Picker = component('SkillProfilePicker', () => {
     const { exit } = useApp();
     const { rows } = useTerminalSize();
     const [selected, setSelected] = useState<LaunchChoice | undefined>(undefined);
+    const [accounts, setAccounts] = useState(false);
+    const switchable = session && session.accounts.length > 1;
+    useInteraction(event => {
+      if (!switchable || event.type !== 'key' || event.key.phase === 'release' || event.key.name !== 'tab') return false;
+      setAccounts(!accounts());
+      return true;
+    }, undefined, !selected());
+    if (session && accounts()) return Panel({ title: 'Choose a local login', padding: 0 },
+      ProfileMenu({ key: 'accounts', initial: session.accounts.includes(session.suggested) ? session.suggested : session.account, limit: Math.max(1, rows - 7),
+        rows: session.accounts.map(value => ({ value, label: value })),
+        submit: name => { choice = { kind: 'account', name }; exit(); }, cancel: () => setAccounts(false) }),
+      instructions('Enter Select   Esc Back'));
     const profile = selected();
     if (profile) return Panel({ title: 'Choose a Windows sandbox', borderStyle: 'round', borderColor: border, paddingX: 1 },
-      ProfileMenu({ key: 'windows-sandbox', limit: 2, initial: 'elevated', rows: [
+      ProfileMenu({ key: 'windows-sandbox', limit: 2, initial: session?.sandbox ?? 'elevated', rows: [
         { value: 'elevated', label: 'Elevated (default)' },
         { value: 'mxc', label: 'MXC (experimental)', description: 'Requires MXC support on this Windows device' },
       ], submit: value => { choice = { ...profile, windowsSandbox: value === 'mxc' ? 'mxc' : 'elevated' }; exit(); },
       cancel: () => exit() }),
       instructions('Elevated grants broad filesystem reads for this session. Workspace write limits still apply.'),
       instructions('↑ ↓  Select    Enter  Start Codex    Esc  Cancel'));
-    return Panel({ title: 'Choose a skill profile', borderStyle: 'round', borderColor: border, paddingX: 1 },
+    return Panel({ title: 'Choose a skill profile', borderStyle: 'round', borderColor: border, padding: 0, paddingX: 1 },
+      ...(session ? [
+        Text({ wrap: 'truncate' }, 'Workspace  ', safeText(session.cwd)),
+        Text({ wrap: 'truncate' }, 'Account    ', safeText(session.account), switchable ? '   Tab Switch' : '',
+          session.explicitSandbox ? '   Sandbox: CLI override' : askWindowsSandbox ? '   Sandbox: ' + (session.sandbox ?? 'elevated') : ''),
+      ] : []),
       ...list.warnings.slice(0, 2).map(warning => Text({ color: 'yellow', wrap: 'truncate' }, safeText(warning))),
-      ProfileMenu({ key: 'profiles', limit: Math.max(3, rows - 11), ...(!list.profiles.length ? { initial: ':none' } : {}),
-        rows: [...choices.keys()].map(value => ({ value, label: value === ':none'
-          ? 'None'
-          : value === ':manage' ? 'Manage skill profiles…' : value })),
+      ProfileMenu({ key: 'profiles', limit: Math.max(3, rows - 11), initial: session?.profile && session.profile !== ':manage' && choices.has(session.profile) ? session.profile : list.profiles[0]?.name ?? ':none',
+        rows: [...choices].map(([value, item]) => ({ value, label: item.kind === 'none'
+          ? 'None · mandatory skills only'
+          : item.kind === 'profile' ? value + '   ' + item.profile.skills.filter(skill => skill.enabled).length + ' enabled'
+          : 'Manage skill profiles…' })),
         submit: value => {
           const picked = choices.get(value);
           if (askWindowsSandbox && picked && picked.kind !== 'manage') setSelected(picked);
@@ -260,7 +280,11 @@ export async function editProfiles(ports: EditorPorts): Promise<void> {
               missing: active.missing.filter((_skill, index) => index !== Number(value.slice(2))) });
         }
       } catch (error) {
-        if (!(error instanceof PromptCancelledError)) setStatus(message(error));
+        if (!(error instanceof PromptCancelledError)) {
+          const reason = message(error);
+          setStatus(/ACL|EACCES|EPERM|namespace parent/.test(reason)
+            ? 'Access denied. Edits retained. Run gestalt doctor. ' + reason : reason);
+        }
       } finally { setBusy(false); }
     }
     useShortcut('ctrl+s', () => action('save'));

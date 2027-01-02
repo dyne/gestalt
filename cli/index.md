@@ -47,6 +47,30 @@ running Gestalt on Windows.
 | `gestalt clean [--cwd ROOT] [--apply]` | Preview or remove old temporary data on Linux |
 | `gestalt help` | Print command help |
 
+Run `gestalt help cli` for launch flags or `gestalt help skill-profiles` for the
+editor and inspection commands. The launcher shows the workspace, account and
+enabled counts. On Linux and macOS, **Tab** switches between available local
+logins when more than one is available. Windows keeps its sandbox confirmation.
+
+Gestalt remembers the highlighted profile and sandbox for each workspace after
+discovery. The previous login is highlighted when you open the account menu.
+Selecting a different login requires confirmation. Explicit profile flags skip
+the picker. Preferences stay in hidden JSON files beside the profiles and are
+excluded from profile exports.
+
+### Inspect saved skill profiles
+
+```sh
+gestalt skill-profiles list --json
+gestalt skill-profiles show development
+gestalt skill-profiles validate development
+gestalt skill-profiles diff development research
+```
+
+All four commands accept `--json`. Only `validate` queries Codex. It exits with
+status 1 for missing skills or discovery warnings. `diff` compares saved paths,
+names, enabled states and Mobile browser consent. Differences return status 0.
+
 Open **Manage skill profiles** from the startup picker or run `gestalt skill-profiles`.
 Use the arrow keys to move, **Space** to toggle a skill, and **/** to filter by
 skill name or description. **Ctrl+O** switches profiles and **Ctrl+S** saves.

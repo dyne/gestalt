@@ -69,7 +69,15 @@ test('compiled Windows Node artifact runs without Bash, a runtime compiler or so
   const paths = run(['path', 'codex-home']);
   assert.equal(paths.status, 0, paths.stderr); assert.equal(paths.stdout, join(fixture, 'isolated Codex') + '\n');
   const skills = run(['skills', '--help']); assert.equal(skills.status, 0, skills.stderr); assert.match(skills.stdout, /^Usage: gestalt skills/);
-  const profiles = run(['skill-profiles', '--help']); assert.equal(profiles.status, 0, profiles.stderr);
+  const cliHelp = run(['cli', '--help']);
+  assert.equal(cliHelp.status, 0, cliHelp.stderr);
+  assert.match(cliHelp.stdout, /--skill-profile NAME/);
+  assert.equal(run(['help', 'cli']).stdout, cliHelp.stdout);
+  assert.match(run(['help', 'doctor']).stdout, /^Usage: gestalt doctor/);
+  const profiles = run(['skill-profiles', '--help']);
+  assert.equal(profiles.status, 0, profiles.stderr);
+  assert.equal(run(['help', 'skill-profiles']).stdout, profiles.stdout);
+  assert.deepEqual(JSON.parse(run(['skill-profiles', 'list', '--json']).stdout), { profiles: [], warnings: [] });
   assert.match(profiles.stdout, /^Usage: gestalt skill-profiles/);
   const headlessProfiles = run(['skill-profiles']); assert.equal(headlessProfiles.status, 1, headlessProfiles.stderr);
   assert.match(headlessProfiles.stderr, /requires an interactive terminal/);

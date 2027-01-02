@@ -362,6 +362,46 @@ test('Windows profiles stay private under a sandbox-writable Gestalt home', { sk
   await windowsSystem({ operation: 'assert-private', path: path.join(root, 'work.yml') });
   assert.equal(await store.delete('work'), true);
   assert.deepEqual((await store.list()).profiles, []);
+  const preferences = { profile: 'work', sandbox: 'mxc', account: 'default' };
+  await store.remember(directory, preferences);
+  assert.deepEqual(await store.preferences(directory), preferences);
+  assert.deepEqual(await store.preferences(gestaltHome), {});
+  assert.deepEqual(await store.list(), { profiles: [], warnings: [] });
   grant(root);
   await assert.rejects(store.save(profile), /ACL permits another principal/);
+});
+
+test('launcher shows workspace, remembered selection and explicit account switching', async t => {
+  const { press, frame } = mockTerminal(t, 80, 24);
+  const picker = pickProfile({ profiles: [{ name: 'work', skills: [] }], warnings: [] }, false,
+    { cwd: 'project', account: 'default', accounts: ['default', 'team'], suggested: 'team', profile: ':none', explicitSandbox: false });
+  try {
+    assert.match(await frame(/› None/), /project/);
+    press('\t');
+    await frame(/› team/);
+    press('\r');
+    assert.deepEqual(await picker, { kind: 'account', name: 'team' });
+  } finally { press('\x03'); }
+});
+
+test('read-only commands preserve malformed diagnostics and compare enabled states by path', async () => {
+  const { inspectProfiles } = await import('../src/cli/skill-profiles/inspect.ts');
+  const skill = { name: 'alpha', path: path.resolve('alpha/SKILL.md'), enabled: true };
+  const profiles = [{ name: 'work', skills: [skill] }, { name: 'home', skills: [{ ...skill, enabled: false }] }];
+  let discoveries = 0;
+  const ports = { list: async () => ({ profiles, warnings: ['bad.yml: Invalid skill profile YAML.'] }),
+    discover: async () => { discoveries++; return { skills: [], warnings: [] }; } };
+  async function run(...args) {
+    let output = '';
+    const status = await inspectProfiles([...args, '--json'], ports, { stdout: async bytes => { output += bytes; } });
+    return { status, data: JSON.parse(output) };
+  }
+  assert.equal((await run('list')).data.profiles[0].enabled, 1);
+  assert.deepEqual((await run('show', 'work')).data, profiles[0]);
+  assert.equal((await run('diff', 'work', 'home')).data.changes[0].after.enabled, false);
+  assert.match((await run('show', 'bad')).data.error, /Invalid skill profile YAML/);
+  assert.match((await run('show', 'unknown')).data.error, /skill-profiles list/);
+  assert.equal(discoveries, 0);
+  assert.equal((await run('validate', 'work')).status, 1);
+  assert.equal(discoveries, 1);
 });

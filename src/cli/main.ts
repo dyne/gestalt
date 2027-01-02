@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import type { Writable } from 'node:stream';
 import { execFileSync } from 'node:child_process';
-import { realpathSync, statSync } from 'node:fs';
+import { existsSync, realpathSync, statSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runCli } from './dispatch.ts';
 import type { Bytes, CommandInvocation, CommandStreams, OwnedProcessPort } from './contracts.ts';
@@ -64,9 +64,35 @@ export async function main(): Promise<number> {
     await streams.stdout(Buffer.from('/goal ' + GESTALT_BUILD_ORG_PLAN_GOAL.replace('{plan}', () => JSON.stringify(path)) + '\n'));
     return 0;
   }
+  const topic = subcommand === 'help' ? argv[1] : argv.length === 2 && ['--help', '-h'].includes(argv[1]!) ? subcommand : undefined;
+  if (topic === 'cli' || topic === 'skill-profiles') {
+    const { cliHelp, profileHelp } = await import('./skill-profiles/inspect.ts');
+    await streams.stdout(Buffer.from(topic === 'cli' ? cliHelp : profileHelp));
+    return 0;
+  }
+  if (subcommand === 'help' && topic && /^[a-z][a-z-]*$/.test(topic)) {
+    const commands = GESTALT_BUILD_HELP.split('Commands:\n')[1]?.split('\n\n')[0] ?? '';
+    const entries = commands.split(/\n(?=  \S)/).filter(entry => entry.trimStart().split(/\s/)[0] === topic);
+    if (entries.length) {
+      await streams.stdout(Buffer.from(`Usage: gestalt ${topic} [options]\n\n${entries.join('\n')}\n`));
+      return 0;
+    }
+  }
   const environment = { ...process.env };
   delete environment.GESTALT_LAUNCH_SKILL_RULES;
   const unixLauncher = fileURLToPath(new URL('./legacy/gestalt', import.meta.url));
+  let account = 'default';
+  const baseEnvironment = { ...environment };
+  function selectLogin(name: string, admin: string[] = []) {
+    environment.CODEX_HOME = execFileSync(unixLauncher, ['__local-login', 'select', name, ...admin],
+      { encoding: 'utf8', env: baseEnvironment, stdio: ['ignore', 'pipe', 'inherit'] });
+    account = name;
+    for (const key of ['OPENAI_API_KEY', 'CODEX_API_KEY', 'CODEX_ACCESS_TOKEN', 'OPENAI_ACCESS_TOKEN']) {
+      if (name === 'default' && baseEnvironment[key] !== undefined) environment[key] = baseEnvironment[key];
+      else delete environment[key];
+    }
+  }
+  const explicitAccount = argv[1] === '--account' || argv[1]?.startsWith('--account=');
   // Select before skill discovery, which itself calls Codex. Both Unix
   // distributions use the same local profile resolver and downgrade fence.
   if (subcommand === 'cli' && process.platform !== 'win32' &&
@@ -83,14 +109,7 @@ export async function main(): Promise<number> {
     }
     const args = rest[0] === '--' ? rest.slice(1) : rest;
     const admin = args[0] === 'login' || args[0] === 'logout' ? args.slice(0, 2) : [];
-    try {
-      environment.CODEX_HOME = execFileSync(unixLauncher, ['__local-login', 'select', name, ...admin],
-        { encoding: 'utf8', env: environment, stdio: ['ignore', 'pipe', 'inherit'] });
-    } catch { return 1; }
-    if (name !== 'default') {
-      for (const key of ['OPENAI_API_KEY', 'CODEX_API_KEY', 'CODEX_ACCESS_TOKEN', 'OPENAI_ACCESS_TOKEN'])
-        delete environment[key];
-    }
+    try { selectLogin(name, admin); } catch { return 1; }
     argv = ['cli', ...rest];
   }
   if (['cli', '__cli-owned', '__codex-app-server', 'install', 'update', 'update-restart', '__update-restart-worker', 'codex'].includes(subcommand ?? '')) {
@@ -106,7 +125,20 @@ export async function main(): Promise<number> {
     const { manageSkillProfiles, prepareProfileLaunch } = await import('./skill-profiles/commands.ts');
     const request = { argv: argv.slice(1), cwd: process.cwd(), environment };
     if (subcommand === 'skill-profiles') return manageSkillProfiles(request, streams, interactive);
-    const prepared = await prepareProfileLaunch(request, streams, interactive);
+    const logins = {
+      account,
+      async names() {
+        if (explicitAccount || process.platform === 'win32') return [account];
+        const paths = await setupPaths(baseEnvironment);
+        if (!existsSync(paths.codexHome + '.accounts')) return [account];
+        const result = execFileSync(unixLauncher, ['__local-login', 'list', '--json'],
+          { encoding: 'utf8', env: baseEnvironment, stdio: ['ignore', 'pipe', 'inherit'] });
+        const rows: { label: string; status: string }[] = JSON.parse(result).accounts;
+        return [...new Set([account, ...rows.filter(row => row.status === 'active').map(row => row.label)])];
+      },
+      select: selectLogin,
+    };
+    const prepared = await prepareProfileLaunch(request, streams, interactive, logins);
     if (!prepared) return 130;
     argv = [subcommand, ...prepared.argv];
     if (prepared.skillRules) environment.GESTALT_LAUNCH_SKILL_RULES = prepared.skillRules;

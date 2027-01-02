@@ -887,6 +887,9 @@ Commands:
   update-restart [COMPONENT]
                             Update from a live Mobile session, then restart Mobile.
   cli [--] [args...]        Start Codex with ~/.codex-gestalt as CODEX_HOME.
+  cli --skill-profile NAME  Launch with a saved skill profile.
+  cli --no-skill-profile    Skip the picker and keep Codex defaults.
+  skill-profiles            Edit profiles or run list, show, validate, diff.
   cli --account list        List local Codex logins (default is the original home).
   cli --account NAME login --device-auth
                             Sign in to a new local account on this host.

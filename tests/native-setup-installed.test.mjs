@@ -128,14 +128,16 @@ if (process.platform === 'win32') test('compiled Windows manager installs Serena
   await buildOwnedProcess(root, path.join(base, 'native'));
   const codex = path.join(base, 'Codex'), gestalt = path.join(base, 'Gestalt'), workspace = path.join(base, 'project ü');
   await mkdir(workspace); await writeFile(path.join(workspace, 'sample.py'), 'def hello() -> str:\n    return "Hello"\n');
-  const env = { ...process.env, HOME: base, USERPROFILE: base, CODEX_HOME: codex, GESTALT_HOME: gestalt };
+  // The isolated doctor starts with an empty uv cache and downloads Pyright before the first symbol lookup.
+  const env = { ...process.env, HOME: base, USERPROFILE: base, CODEX_HOME: codex, GESTALT_HOME: gestalt,
+    GESTALT_SERENA_DOCTOR_TIMEOUT_MS: '60000' };
   delete env.GESTALT_SESSION_TMP_CONTEXT;
   const run = async (label, ...args) => {
     const result = spawnSync(process.execPath, [manager, 'serena', ...args], { cwd: base, env,
       encoding: 'utf8', timeout: 300000, maxBuffer: 8 * 1024 * 1024 });
     await writeFile(path.join(evidence, `windows-serena-${label}.log`), (result.stdout ?? '') + (result.stderr ?? ''));
     assert.ifError(result.error);
-    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.status, 0, [result.stdout, result.stderr].filter(Boolean).join('\n'));
     return result.stdout.trim();
   };
   await run('install', 'install');

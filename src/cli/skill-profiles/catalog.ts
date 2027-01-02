@@ -89,7 +89,7 @@ export async function discoverSkills(invocation: CommandInvocation, streams: Com
   const environment = { ...invocation.environment, CODEX_HOME: paths.codexHome, GESTALT_HOME: paths.gestaltHome };
   const commands = new RuntimeCommands({ ...invocation, environment }, streams, paths.manager);
   const codex = await commands.resolve('codex');
-  if (!codex) throw new Error('codex is required to discover skills.');
+  if (!codex) throw new Error('Codex is required to discover skills. Run gestalt codex doctor to check the installation.');
   const argv = [...args, 'app-server', '--listen', 'stdio://'];
   const env = diagnosticEnvironment(environment);
   const native = process.platform === 'win32' ? managedChild(commands, codex, argv, { cwd, env, stdio: ['pipe', 'pipe', 'ignore'] }) : undefined;
@@ -99,7 +99,7 @@ export async function discoverSkills(invocation: CommandInvocation, streams: Com
   let timeout: NodeJS.Timeout | undefined;
   let total = 0;
   const read = new Promise<unknown>((resolve, reject) => {
-    const unavailable = () => reject(new Error('Could not read skills from the Codex app server.'));
+    const unavailable = () => reject(new Error('Could not read skills from the Codex app server. Run gestalt codex doctor and retry.'));
     child.once('error', unavailable);
     child.stdin.once('error', unavailable);
     child.once('close', unavailable);
